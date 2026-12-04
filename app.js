@@ -33,16 +33,31 @@ function isCountMode() {
 }
 
 function getSharedSd() {
-  const raw = document.getElementById('sdPerVisitor')?.value ?? '';
-  if (raw.trim() === '') return NaN;
-  const value = Number(raw);
+  const field = document.getElementById('sdPerVisitor');
+  if (!field || field.value === '' || field.dataset.source === 'daily') return NaN;
+  const value = Number(field.value);
   return Number.isFinite(value) && value >= 0 ? value : NaN;
 }
 
 function sharedSdStatus() {
-  const raw = document.getElementById('sdPerVisitor')?.value ?? '';
-  if (raw.trim() === '') return 'missing';
+  const field = document.getElementById('sdPerVisitor');
+  if (!field?.value) return 'missing';
+  if (field.dataset.source === 'daily') return 'daily';
   return Number.isFinite(getSharedSd()) ? 'valid' : 'invalid';
+}
+
+function setSdValue(value, source = 'visitor', groupId, sampleSize) {
+  const field = document.getElementById(groupId ? `${groupId}-sd` : 'sdPerVisitor');
+  field.value = value;
+  field.dataset.source = source;
+  if (sampleSize) field.dataset.sampleSize = sampleSize;
+  else delete field.dataset.sampleSize;
+}
+
+function onManualSdInput(field) {
+  field.dataset.source = 'visitor';
+  delete field.dataset.sampleSize;
+  recalc();
 }
 
 function groupVariance() {
@@ -50,24 +65,58 @@ function groupVariance() {
   return sd * sd;
 }
 
+function hasGroupSds() {
+  return allGroupIds().some(id => document.getElementById(`${id}-sd`).value !== '');
+}
+
+function comparisonVariances(variantId) {
+  const shared = document.getElementById('sdPerVisitor');
+  if (!variantId || !hasGroupSds()) {
+    return { control: groupVariance(), variant: groupVariance(), sampled: !!shared.dataset.sampleSize };
+  }
+  const control = document.getElementById('ctrl-sd');
+  const variant = document.getElementById(`${variantId}-sd`);
+  const variance = field => field.value !== '' && Number(field.value) >= 0 ? Number(field.value) ** 2 : NaN;
+  return {
+    control: variance(control), variant: variance(variant), separate: true,
+    controlSample: Number(control.dataset.sampleSize), variantSample: Number(variant.dataset.sampleSize),
+    sampled: !!(control.dataset.sampleSize || variant.dataset.sampleSize),
+  };
+}
+
 function rateVariance(p) {
   return p * (1 - p);
 }
 
-function metricInputsValid() {
-  return !isCountMode() || sharedSdStatus() === 'valid';
+function metricInputsValid(variantId) {
+  if (!isCountMode()) return true;
+  const usable = id => {
+    const variance = comparisonVariances(id);
+    return Number.isFinite(variance.control) && Number.isFinite(variance.variant);
+  };
+  return variantId ? usable(variantId) : variants.length ? variants.every(vr => usable(vr.id)) : usable();
 }
 
 let legacyDispIgnored = false;
 
 function updateMetricModeUI() {
   const count = isCountMode();
+  const sdStatus = sharedSdStatus();
+  const daily = sdStatus === 'daily';
   document.querySelectorAll('.count-only').forEach(el => { el.hidden = !count; });
   document.querySelectorAll('.metric-mean-label').forEach(label => {
     label.textContent = count ? 'Mean / visitor' : 'Rate';
   });
-  const sdAlert = document.getElementById('sdRequiredAlert');
-  if (sdAlert) sdAlert.hidden = !count || sharedSdStatus() === 'valid';
+  document.getElementById('sdValueLabel').textContent = daily ? 'SD across days' : 'Shared SD per visitor';
+  document.getElementById('sdSourceHint').hidden = !daily;
+  const field = document.getElementById('sdPerVisitor');
+  if (daily) field.setAttribute('aria-describedby', 'sdSourceHint');
+  else field.removeAttribute('aria-describedby');
+  document.getElementById('sdRequiredMessage').textContent = daily
+    ? `SD across days: ${Number(field.value).toPrecision(6)}. A/B test results require an SD per visitor.`
+    : 'Enter an SD per visitor for each group, or a shared SD if the groups have similar spread.';
+  document.getElementById('sdRequiredAlert').hidden = !count || metricInputsValid();
+  document.getElementById('sdSampleAlert').hidden = !count || !variants.some(vr => comparisonVariances(vr.id).sampled);
   const legacyAlert = document.getElementById('legacyDispAlert');
   if (legacyAlert) legacyAlert.hidden = !legacyDispIgnored;
 }
@@ -78,17 +127,20 @@ function setMetricMode(mode) {
   recalc();
 }
 
-function zTest(n1, c1, n2, c2) {
+function zTest(n1, c1, n2, c2, variantId) {
   if (!(n1 > 0) || !(n2 > 0) || c1 < 0 || c2 < 0) return { z: NaN, p1: NaN, p2: NaN, pp: NaN, se: NaN, count: isCountMode() };
   const p1 = c1/n1, p2 = c2/n2;
   const pp = (c1+c2)/(n1+n2);
   const count = isCountMode();
   if (count) {
-    const sharedVariance = groupVariance();
-    const se = Math.sqrt(sharedVariance / n1 + sharedVariance / n2);
+    const variance = comparisonVariances(variantId);
+    const v1 = variance.control / n1, v2 = variance.variant / n2;
+    const se = Math.sqrt(v1 + v2);
     if (!Number.isFinite(se)) return { z: NaN, p1, p2, pp, se, count };
     if (!(se > 0)) return { z: p1 === p2 ? 0 : NaN, p1, p2, pp, se, count };
-    return { z: (p2 - p1) / se, p1, p2, pp, se, count };
+    const df1 = (variance.controlSample || n1) - 1, df2 = (variance.variantSample || n2) - 1;
+    const degrees = variance.separate && df1 > 0 && df2 > 0 ? (v1 + v2) ** 2 / (v1 ** 2 / df1 + v2 ** 2 / df2) : null;
+    return { z: (p2 - p1) / se, p1, p2, pp, se, count, degrees, variance };
   }
   if (c1 > n1 || c2 > n2) return { z: NaN, p1, p2, pp, se: NaN, count };
   const se = Math.sqrt(rateVariance(pp)*(1/n1+1/n2));
@@ -98,6 +150,17 @@ function zTest(n1, c1, n2, c2) {
 
 function pFromZ(z, tails) {
   return Math.max(0, Math.min(1, tails === 1 ? normalCDF(-z) : 2 * normalCDF(-Math.abs(z))));
+}
+
+function observedTest(n1, c1, n2, c2, tails, variantId) {
+  const test = zTest(n1, c1, n2, c2, variantId);
+  if (!Number.isFinite(test.z)) return { ...test, p: null };
+  if (!test.count && sparseBinary(n1, c1, n2, c2)) {
+    return { ...test, p: fisherExactP(n1, c1, n2, c2, tails), method: 'fisher' };
+  }
+  if (test.degrees > 0) return { ...test, p: welchPValue(test.z, test.degrees, tails), method: 'welch' };
+  if (test.count && comparisonVariances(variantId).separate) return { ...test, p: null };
+  return { ...test, p: pFromZ(test.z, tails), method: 'normal' };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -269,6 +332,10 @@ function addVariant() {
         <div class="fg">
           <label id="${id}-conversion-label" for="${id}-c">Conversions</label>
           <input type="number" id="${id}-c" value="270" min="0" class="input--key" oninput="recalc()">
+        </div>
+        <div class="fg count-only" hidden>
+          <label for="${id}-sd">Visitor SD</label>
+          <input type="number" id="${id}-sd" min="0" step="any" oninput="onManualSdInput(this)">
         </div>
         <div class="fg">
           <label class="metric-mean-label">Rate</label>
@@ -459,10 +526,15 @@ function recalc() {
       return;
     }
 
-    const invalidGroup = !metricInputsValid()
-      ? sharedSdStatus() === 'missing'
-        ? 'SD per visitor required. Enter it or calculate it from a visitor table.'
-        : 'Enter a valid, non-negative SD per visitor.'
+    const sdStatus = sharedSdStatus();
+    const invalidGroup = !metricInputsValid(vr.id)
+      ? hasGroupSds()
+        ? 'Enter a visitor SD for both groups in this comparison.'
+        : sdStatus === 'daily'
+          ? 'Daily SD saved. Enter an SD per visitor to calculate A/B test results.'
+          : sdStatus === 'missing'
+            ? 'SD per visitor required. Enter it or calculate it from a visitor table.'
+            : 'Enter a valid, non-negative SD per visitor.'
       : !isCountMode() && (c1 > n1 || c2 > n2)
         ? 'Conversions > Visitors: no unique-visitor count; please choose count mode.'
         : '';
@@ -471,16 +543,15 @@ function recalc() {
       return;
     }
 
-    const { z, pp, se, count } = zTest(n1, c1, n2, c2);
-    if (!Number.isFinite(z) || !Number.isFinite(se)) {
+    const { z, pp, se, count, p: pVal, method, variance } = observedTest(n1, c1, n2, c2, tails, vr.id);
+    if (!Number.isFinite(pVal) || !Number.isFinite(se)) {
       slot.innerHTML = `<div class="result-card result-invalid" role="alert"><span>Cannot estimate the test from these variance inputs.</span></div>`;
       return;
     }
-    const sharedVariance = count ? groupVariance() : NaN;
-    const pVal    = pFromZ(z, tails);
+    const exact = method === 'fisher';
     const uplift  = p1 > 0 ? (p2-p1)/p1 : NaN;
     const absDiff = p2 - p1;
-    const interval = relativeInterval(n1, c1, n2, c2, adjAlpha, tails);
+    const interval = exact ? null : relativeInterval(n1, c1, n2, c2, adjAlpha, tails, vr.id);
     const significant = pVal < adjAlpha;
     const isWin  = significant && absDiff > 0;
     const isLoss = significant && absDiff < 0;
@@ -498,7 +569,7 @@ function recalc() {
     <div class="result-card ${cardCls}">
       <div class="rc-head">
         <span class="rc-title">Result</span>
-        <span class="rc-compact">${pValueText(pVal)} ${pValueHelp()}</span>
+        <span class="rc-compact">${pValueText(pVal)} ${pValueHelp()}${exact ? ' · Fisher exact' : method === 'welch' ? ' · Welch' : ''}</span>
         <span class="badge ${badgeCls}">${badgeTxt}</span>
       </div>
 
@@ -509,7 +580,7 @@ function recalc() {
         </div>
         <div class="effect-metric">
           <span class="effect-label">Confidence interval <button type="button" class="help-btn" aria-label="About the confidence interval" data-tooltip="${CONCEPTS.interval.tooltip} Selected interval: ${+(adjConf*100).toFixed(5)}% ${tails === 1 ? 'one-sided lower bound' : 'confidence interval'}${nVar > 1 ? ' (Bonferroni-adjusted)' : ''}." onclick="openConcept('interval')">?</button></span>
-          ${renderEffectInterval(interval)}
+          ${exact ? '<span class="effect-unavailable">Too few expected events or non-events for the score interval. The p-value uses Fisher’s exact test.</span>' : renderEffectInterval(interval)}
         </div>
       </div>
 
@@ -525,19 +596,19 @@ function recalc() {
 
         <div class="cc-divider"></div>
 
-        <div class="cc-step cc-mid">
-          <span class="cc-key">${count ? 'Shared variance per visitor' : 'Pooled p̄ = (c₁+c₂)/(n₁+n₂)'}</span>
-          <span class="cc-val">${count ? fmt(sharedVariance, 4) : fmtPct(pp)}</span>
+        <div class="cc-step cc-mid" ${exact ? 'hidden' : ''}>
+          <span class="cc-key">${count ? variance?.separate ? 'Visitor variances (control / variant)' : 'Shared variance per visitor' : 'Pooled p̄ = (c₁+c₂)/(n₁+n₂)'}</span>
+          <span class="cc-val">${count ? variance?.separate ? `${fmt(variance.control, 4)} / ${fmt(variance.variant, 4)}` : fmt(groupVariance(), 4) : fmtPct(pp)}</span>
         </div>
-        <div class="cc-step cc-mid">
-          <span class="cc-key">${count ? 'SE = √(s²/n₁ + s²/n₂) <small>(shared SD²)</small>' : 'SE = √(p̄·(1−p̄)·(1/n₁+1/n₂))'}</span>
+        <div class="cc-step cc-mid" ${exact ? 'hidden' : ''}>
+          <span class="cc-key">${count ? 'SE = √(s₁²/n₁ + s₂²/n₂)' : 'SE = √(p̄·(1−p̄)·(1/n₁+1/n₂))'}</span>
           <span class="cc-val">${fmt(se,6)}</span>
         </div>
 
         <div class="cc-divider"></div>
 
-        <div class="cc-step cc-out">
-          <span class="cc-key cc-key--out">${count ? 'Z = (μ₂−μ₁) / SE' : 'Z = (p₂−p₁) / SE'} <button class="help-btn" data-tooltip="${CONCEPTS.zscore.tooltip}" onclick="openConcept('zscore')">?</button></span>
+        <div class="cc-step cc-out" ${exact ? 'hidden' : ''}>
+          <span class="cc-key cc-key--out">${count ? `${method === 'welch' ? 't' : 'Z'} = (μ₂−μ₁) / SE` : 'Z = (p₂−p₁) / SE'} <button class="help-btn" data-tooltip="${CONCEPTS.zscore.tooltip}" onclick="openConcept('zscore')">?</button></span>
           <span class="cc-val cc-val--out">${fmt(z,4)}</span>
         </div>
         <div class="cc-step cc-out" id="significance-${vr.id}">
@@ -579,36 +650,18 @@ function recalc() {
 
 let cConf = null, cVis = null, cPowerVis = null, cPowerTime = null;
 
-// Confidence (in %) for n1 / n2 visitors in control / variant, if the true rates are p1 / p2
-function confFromN(n1, n2, p1, p2, tails) {
-  const count = isCountMode();
-  if (count && !metricInputsValid()) return null;
-  if (p1 <= 0 || p2 < 0 || (!count && (p1 > 1 || p2 > 1)) || !(n1 > 0) || !(n2 > 0)) return 0;
-  if (count) {
-    const sharedVariance = groupVariance();
-    const se = Math.sqrt(sharedVariance / n1 + sharedVariance / n2);
-    if (!(se > 0) || !Number.isFinite(se)) return null;
-    return Math.max(0, Math.min(100, (1 - pFromZ((p2 - p1) / se, tails)) * 100));
-  }
-  const pp = (p1 * n1 + p2 * n2) / (n1 + n2);
-  const se = Math.sqrt(rateVariance(pp) * (1 / n1 + 1 / n2));
-  if (!(se > 0)) return 0;
-  const z = (p2 - p1) / se;
-  return Math.max(0, Math.min(100, (1 - pFromZ(z, tails)) * 100));
-}
-
 // Chance (in %) that a test with n1 / n2 visitors detects the assumed effect
-function powerFromN(n1, n2, p1, p2, alpha, tails) {
+function powerFromN(n1, n2, p1, p2, alpha, tails, variantId) {
   const count = isCountMode();
   if (p1 <= 0 || p2 < 0 || (!count && (p1 > 1 || p2 > 1)) || !(n1 > 0) || !(n2 > 0)) return null;
-  const sharedVariance = count ? groupVariance() : NaN;
-  const v1 = count ? sharedVariance : rateVariance(p1);
-  const v2 = count ? sharedVariance : rateVariance(p2);
+  const variance = count ? comparisonVariances(variantId) : null;
+  const v1 = count ? variance.control : rateVariance(p1);
+  const v2 = count ? variance.variant : rateVariance(p2);
   const se = Math.sqrt(v1 / n1 + v2 / n2);
   if (!(se > 0) || !Number.isFinite(se)) return null;
   const pooled = (p1*n1 + p2*n2)/(n1+n2);
   const cutoff = invNorm(1 - alpha / tails) * Math.sqrt(
-    count ? sharedVariance / n1 + sharedVariance / n2 : rateVariance(pooled)*(1/n1+1/n2));
+    count ? se ** 2 : rateVariance(pooled)*(1/n1+1/n2));
   const difference = p2 - p1;
   return 100 * (1 - normalCDF((cutoff - difference)/se) + (tails === 2 ? normalCDF((-cutoff - difference)/se) : 0));
 }
@@ -631,14 +684,30 @@ function unitGrid(end) {
   return out;
 }
 
-function projectedPValue(n1, c1, n2, c2, daily1, daily2, extraDays, uplift, tails) {
+function projectedPValue(n1, c1, n2, c2, daily1, daily2, extraDays, uplift, tails, variantId) {
   if (!(n1 > 0) || !(n2 > 0) || c1 < 0 || c2 < 0 || extraDays < 0) return null;
+  if (extraDays === 0) return observedTest(n1, c1, n2, c2, tails, variantId).p;
   const controlRate = c1 / n1;
   const variantRate = controlRate * (1 + uplift);
   if (variantRate < 0 || (!isCountMode() && variantRate > 1)) return null;
-  const result = zTest(n1 + daily1 * extraDays, c1 + daily1 * extraDays * controlRate,
-    n2 + daily2 * extraDays, c2 + daily2 * extraDays * variantRate);
+  const a = n1 + daily1 * extraDays, x = c1 + daily1 * extraDays * controlRate;
+  const b = n2 + daily2 * extraDays, y = c2 + daily2 * extraDays * variantRate;
+  if (!isCountMode() && sparseBinary(a, x, b, y)) return null;
+  const result = zTest(a, x, b, y, variantId);
   return Number.isFinite(result.z) ? pFromZ(result.z, tails) : null;
+}
+
+function readPlanningSplit(raw, observed) {
+  const values = raw ? raw.split('/').map(value => Number(value.trim().replace(',', '.'))) : observed;
+  if (values.length !== observed.length || values.some(value => !Number.isFinite(value) || value <= 0)) return null;
+  const sum = values.reduce((total, value) => total + value, 0);
+  return Number.isFinite(sum) ? values.map(value => value / sum) : null;
+}
+
+function onPlanningInput() {
+  chartsDirty = true;
+  renderCharts();
+  if (!_restoring) history.replaceState(null, '', '?' + buildStateParams().toString());
 }
 
 function renderCharts() {
@@ -646,79 +715,107 @@ function renderCharts() {
   if (!chartsDirty) return;
   chartsDirty = false;
 
-  const totalVis      = parseFloat(document.getElementById('sTotalVis').value) || 1000;
   const since         = Math.max(1, parseInt(document.getElementById('scSince').value) || 1);
   const upliftRaw     = parseFloat(document.getElementById('scUplift').value);
-  const expectedUplift = (upliftRaw || 0) / 100;
+  const expectedUplift = upliftRaw / 100;
   const power         = parseFloat(document.querySelector('input[name="sPower"]:checked')?.value || '0.80');
   const tails         = parseInt(document.querySelector('input[name="sType"]:checked')?.value || '2');
   const familyConf    = parseFloat(document.querySelector('input[name="sConf"]:checked')?.value || '0.95');
-  const targetConf    = 1 - (1 - familyConf) / Math.max(1, variants.length);
+  const alpha         = (1 - familyConf) / Math.max(1, variants.length);
+  const targetConf    = 1 - alpha;
+  const count = isCountMode();
 
-  // Base rate always from control group
-  const ctrlN = v('ctrl-n'), ctrlC = v('ctrl-c');
-  const p1 = ctrlN > 0 ? ctrlC / ctrlN : 0;
+  const readCount = id => {
+    const raw = document.getElementById(id).value;
+    const value = Number(raw);
+    return raw !== '' && Number.isSafeInteger(value) && value >= 0 ? value : NaN;
+  };
+  const ids = allGroupIds();
+  const visitors = ids.map(id => readCount(id + '-n'));
+  const [ctrlN] = visitors;
+  const ctrlC = readCount('ctrl-c');
+  const controlRate = ctrlN > 0 && (count || ctrlC <= ctrlN) ? ctrlC / ctrlN : NaN;
+
+  const baselineField = document.getElementById('scBaseline');
+  document.getElementById('scBaselineLabel').textContent = count ? 'Planning baseline mean per visitor' : 'Planning baseline rate (%)';
+  baselineField.max = count ? '' : '100';
+  baselineField.placeholder = count ? 'Observed control mean' : 'Observed control rate';
+  const p1 = baselineField.value === '' ? controlRate : Number(baselineField.value) / (count ? 1 : 100);
   const p2 = p1 * (1 + expectedUplift);
-  const invalidBinary = !isCountMode() && allGroupIds().some(id => v(id + '-n') > 0 && v(id + '-c') > v(id + '-n'));
-  if (!metricInputsValid() || invalidBinary) {
-    document.getElementById('currentPower').textContent = invalidBinary
-      ? 'Power and projections unavailable: conversions exceed visitors in binary mode.'
-      : sharedSdStatus() === 'missing'
-        ? 'Power and projections unavailable: enter an SD per visitor or calculate it from the visitor table.'
-        : 'Power and projections unavailable: enter a valid SD per visitor.';
-    document.getElementById('scenStatRow').innerHTML = '';
-    [cConf, cVis, cPowerVis, cPowerTime].forEach(chart => chart?.destroy());
-    cConf = cVis = cPowerVis = cPowerTime = null;
-    return;
-  }
-  // Projections start from the visitors collected so far and continue at the traffic basis:
-  // recent daily traffic (deep dive data) or the average since the start.
-  const forecastVariant = variants.reduce((selected, candidate) => {
-    const candidateP = pFromZ(zTest(ctrlN, ctrlC, v(candidate.id + '-n'), v(candidate.id + '-c')).z, tails);
-    const selectedP = selected ? pFromZ(zTest(ctrlN, ctrlC, v(selected.id + '-n'), v(selected.id + '-c')).z, tails) : -1;
-    return !selected || !Number.isFinite(candidateP) || candidateP > selectedP ? candidate : selected;
-  }, null);
-  const N1 = ctrlN, N2 = forecastVariant ? v(forecastVariant.id + '-n') : 0;
-  const C2 = forecastVariant ? v(forecastVariant.id + '-c') : 0;
-  const observedUplift = p1 > 0 && N2 > 0 ? (C2 / N2) / p1 - 1 : 0;
-  const recent = deepRecentRates();
-  let f1, f2, fTotal, basisTxt;
-  if (recent) {
-    f1 = recent.rates[0];
-    f2 = recent.rates[variants.indexOf(forecastVariant) + 1];
-    fTotal = sum(recent.rates);
-    basisTxt = `${recent.all ? 'all' : 'last'} ${recent.days} ${recent.days === 1 ? 'day' : 'days'} · ${Math.round(fTotal).toLocaleString()} / day`;
-  } else {
-    f1 = N1 / since; f2 = N2 / since; fTotal = totalVis / since;
-    basisTxt = `average since start · ${Math.round(fTotal).toLocaleString()} / day`;
-  }
-  const planningVariant = variants.reduce((smallest, candidate) =>
-    !smallest || v(candidate.id + '-n') < v(smallest.id + '-n') ? candidate : smallest, null);
-  const planningN2 = planningVariant ? v(planningVariant.id + '-n') : 0;
-  const planningF2 = recent ? Math.min(...recent.rates.slice(1)) : planningN2 / since;
-  const nAt = u => (u <= since ? [u * N1 / since, u * planningN2 / since] : [N1 + (u - since) * f1, planningN2 + (u - since) * planningF2]);
-  const totalAt = u => (u <= since ? u * totalVis / since : totalVis + (u - since) * fTotal);
-  const evidenceAt = (u, uplift = observedUplift, multiplier = 1) => projectedPValue(
-    N1, ctrlC, N2, C2, f1 * multiplier, f2 * multiplier, Math.max(0, u - since), uplift, tails);
-  const confAt = u => { const p = evidenceAt(u); return p === null ? null : (1 - p) * 100; };
-  const powerAt = u => powerFromN(...nAt(u), p1, p2, 1 - targetConf, tails);
-  document.getElementById('currentPower').textContent = powerAt(since) === null ? 'Power unavailable for these assumptions' : `Calculated power: ${fmt(powerAt(since),1)}% for the assumed ${fmt(expectedUplift*100,1)}% relative effect and ${N1.toLocaleString()} / ${planningN2.toLocaleString()} visitors (control / smallest variant).`;
+  const rawSplit = document.getElementById('scSplit').value.trim();
+  const split = readPlanningSplit(rawSplit, visitors);
+  const trafficField = document.getElementById('scTraffic');
+  const rawTraffic = trafficField.value;
+  const traffic = rawTraffic === '' ? visitors.reduce((total, value) => total + value, 0) / since : Number(rawTraffic);
+  const usableTraffic = Number.isFinite(traffic) && traffic > 0;
+  const baselineValid = Number.isFinite(p1) && p1 > 0 && Number.isFinite(p2) && p2 >= 0 &&
+    (count || (p1 <= 1 && p2 <= 1));
+  const hasEffect = baselineValid && (tails === 1 ? expectedUplift > 0 : expectedUplift !== 0);
 
-  const hasEffect = p1 > 0 && expectedUplift !== 0;
-  const CAP = since + 100000;
-  const unitsFor = pw => (hasEffect ? solveUnit(powerAt, pw * 100, CAP) : null);
-  const reqUnitsExact = unitsFor(power);
-  const reqUnit = reqUnitsExact ? Math.max(1, Math.ceil(reqUnitsExact)) : null;
+  const worstPower = sizes => {
+    if (!baselineValid || !variants.length || !sizes) return null;
+    const powers = variants.map((vr, i) => powerFromN(sizes[0], sizes[i + 1], p1, p2, alpha, tails, vr.id));
+    return powers.some(value => value === null || !Number.isFinite(value)) ? null : Math.min(...powers);
+  };
+  const plannedPower = n => worstPower(split?.map(share => share * n));
+  const sampleFor = goal => {
+    const required = hasEffect && split ? solveUnit(plannedPower, goal * 100, 1e10) : null;
+    return required === null ? null : split.map(share => Math.ceil(required * share));
+  };
+  const required = sampleFor(power);
+  const requiredTotal = required ? sum(required) : null;
+  const reqUnit = requiredTotal && usableTraffic ? Math.ceil(requiredTotal / traffic) : null;
+  const currentPower = worstPower(visitors);
+  document.getElementById('currentPower').textContent = currentPower === null ? 'Power unavailable for the current visitor counts.'
+    : `Power at current group sizes: ${fmt(currentPower, 1)}% for the assumed ${fmt(upliftRaw, 1)}% relative effect.`;
 
-  const confAtSince = confAt(since);
-  const crossingFor = (uplift = observedUplift, multiplier = 1) => {
+  let planMessage = '';
+  if (!split) planMessage = 'Enter one positive split weight per group, separated by slashes.';
+  else if (!baselineValid) planMessage = 'Enter a positive baseline and a feasible planned effect.';
+  else if (!hasEffect) planMessage = tails === 1 ? 'An increase-only plan needs a positive effect.' : 'Enter a non-zero planned effect.';
+  else if (!metricInputsValid()) planMessage = 'Enter visitor SDs to plan a count metric.';
+  else if (!required) planMessage = 'Sample size unavailable for these assumptions.';
+  else {
+    const sizes = required.map((n, i) => `${i === 0 ? 'Control' : variants[i - 1].label} ${n.toLocaleString()}`).join(', ');
+    planMessage = `${requiredTotal.toLocaleString()} planned visitors (${sizes}).`;
+    if (!usableTraffic) planMessage += ' Enter expected new visitors per day to estimate duration.';
+    else planMessage += ` About ${reqUnit.toLocaleString()} days at ${traffic.toLocaleString()} new visitors per day.`;
+    if (!count && required.slice(1).some(n => sparseBinary(required[0], required[0] * p1, n, n * p2))) {
+      planMessage += ' Expected counts are sparse. Power uses a normal approximation.';
+    }
+  }
+  document.getElementById('planningStatus').textContent = planMessage;
+
+  let forecast = null;
+  variants.forEach((vr, i) => {
+    const n = visitors[i + 1], c = readCount(vr.id + '-c');
+    if (!Number.isFinite(ctrlC) || !Number.isFinite(c) || ctrlN <= 0 || n <= 0 || !Number.isFinite(n)) return;
+    const result = observedTest(ctrlN, ctrlC, n, c, tails, vr.id);
+    if (Number.isFinite(result.p) && (!forecast || result.p > forecast.p)) forecast = { vr, i, n, c, p: result.p };
+  });
+  const observedUplift = forecast && controlRate > 0 ? (forecast.c / forecast.n) / controlRate - 1 : 0;
+  const futureTraffic = (index, current) => rawTraffic || rawSplit
+    ? (usableTraffic && split ? split[index] * traffic : 0) : current / since;
+  const f1 = futureTraffic(0, ctrlN);
+  const f2 = forecast ? futureTraffic(forecast.i + 1, forecast.n) : 0;
+  const basisTxt = usableTraffic
+    ? `${rawTraffic ? 'Planned' : 'Full-period average'} · ${Math.round(traffic).toLocaleString()} visitors / day`
+    : 'Enter expected new visitors per day';
+  const evidenceAt = (u, uplift = observedUplift) => {
+    if (!forecast) return null;
+    if (u <= since) return forecast.p;
+    if (!(controlRate > 0) || !(f1 > 0) || !(f2 > 0)) return null;
+    return projectedPValue(ctrlN, ctrlC, forecast.n, forecast.c, f1, f2, u - since, uplift, tails, forecast.vr.id);
+  };
+  const CAP = 100000;
+  const crossingFor = (uplift = observedUplift) => {
     if (evidenceAt(since) === null) return null;
-    if (evidenceAt(since) <= 1 - targetConf) return since;
+    if (evidenceAt(since) < alpha) return since;
     if (uplift === 0 || (tails === 1 && uplift < 0)) return null;
     const extra = solveUnit(days => {
-      const p = evidenceAt(since + days, uplift, multiplier);
-      return p === null ? null : 1 - p;
-    }, targetConf, CAP - since);
+      const p = evidenceAt(since + days, uplift);
+      return p === null || p >= alpha ? null : 1;
+    }, 1, CAP);
     return extra === null ? null : since + extra;
   };
   const crossExact = crossingFor();
@@ -735,36 +832,25 @@ function renderCharts() {
 
   // Stat summary row
   const statEl = document.getElementById('scenStatRow');
-  if (evidenceAt(since) !== null) {
-    // Visitors needed (overall, at the current split) until the target power is reached
-    let sampleDisplay = '-';
-    if (reqUnit) {
-      const when = reqUnit <= since
-        ? `<span class="pos">reached</span> by day <strong>${reqUnit.toLocaleString()}</strong>`
-        : `day <strong>${reqUnit.toLocaleString()}</strong> (${(reqUnit - since).toLocaleString()} more days)`;
-      sampleDisplay = `${Math.round(totalAt(reqUnitsExact)).toLocaleString()} visitors · ${when}`;
-    }
-
-    statEl.innerHTML = `
-      <div class="scen-stat">
-        <span class="scen-stat-label">Traffic basis</span>
-        <span class="scen-stat-val" title="Traffic per time unit used for everything after now">${basisTxt}</span>
-      </div>
-      <div class="scen-stat">
-        <span class="scen-stat-label">${forecastVariant.label} · day ${since} ${pValueHelp()}</span>
-        <span class="scen-stat-val ${confAtSince >= targetConf*100 ? (observedUplift < 0 ? 'neg' : 'pos') : ''}">${pValueText(evidenceAt(since))} · alpha ${pText(1-targetConf)}</span>
-      </div>
-      <div class="scen-stat">
-        <span class="scen-stat-label">Power ${fmt(power*100,0)}% · assumed ${fmt(upliftRaw,1)}% effect</span>
-        <span class="scen-stat-val" title="Overall visitors at the current split">${sampleDisplay}</span>
-      </div>
-      <div class="scen-stat">
-        <span class="scen-stat-label">Same pace · significant ${direction}</span>
-        <span class="scen-stat-val" title="Conditional extrapolation, not a probability or stopping rule. Future traffic and conversion rates are held constant. With several variants, the comparison with the largest current p-value is shown; thresholds are Bonferroni-adjusted.">${crossingText(crossExact)}</span>
-      </div>`;
-  } else {
-    statEl.innerHTML = `<div class="scen-stat"><span class="scen-stat-label">Add a variant with conversions to see the projection.</span></div>`;
-  }
+  const sampleDisplay = requiredTotal === null ? 'Unavailable'
+    : `${requiredTotal.toLocaleString()} visitors${reqUnit ? ` · about ${reqUnit.toLocaleString()} days` : ''}`;
+  statEl.innerHTML = `
+    <div class="scen-stat">
+      <span class="scen-stat-label">Traffic basis</span>
+      <span class="scen-stat-val">${basisTxt}</span>
+    </div>
+    <div class="scen-stat">
+      <span class="scen-stat-label">${forecast ? `${forecast.vr.label} · day ${since}` : 'Observed result'} ${pValueHelp()}</span>
+      <span class="scen-stat-val">${forecast ? `${pValueText(forecast.p)} · alpha ${pText(alpha)}` : 'Enter full-period counts'}</span>
+    </div>
+    <div class="scen-stat">
+      <span class="scen-stat-label">Planned ${fmt(power * 100, 0)}% power</span>
+      <span class="scen-stat-val">${sampleDisplay}</span>
+    </div>
+    <div class="scen-stat">
+      <span class="scen-stat-label">Same pace · significant ${direction}</span>
+      <span class="scen-stat-val" title="Conditional extrapolation for the comparison with the largest current p-value. Use a prespecified stopping rule.">${forecast ? crossingText(crossExact) : 'Unavailable'}</span>
+    </div>`;
 
   // ── Future effect scenarios ───────────────────────────────────────────────
   const scenarioEffects = [
@@ -922,9 +1008,11 @@ function renderCharts() {
   const powerLevels = [0.70, 0.75, 0.80, 0.85, 0.90, 0.95];
   const powerLabels = powerLevels.map(p => `${fmt(p*100,0)}%`);
 
-  // Chart 3: Overall visitors needed at each power level (at the current split)
-  const unitsByPower = powerLevels.map(p => unitsFor(p));
-  const visitorsByPower = unitsByPower.map(u => (u ? totalAt(u) : null));
+  // Sample size is determined by the planned design independently of traffic.
+  const visitorsByPower = powerLevels.map(goal => {
+    const sizes = sampleFor(goal);
+    return sizes ? sum(sizes) : null;
+  });
 
   if (cPowerVis) cPowerVis.destroy();
   cPowerVis = new Chart(document.getElementById('cPowerVis'), {
@@ -946,7 +1034,7 @@ function renderCharts() {
         tooltip: {
           callbacks: {
             label: c => c.raw !== null
-              ? `${Math.round(c.raw).toLocaleString()} visitors (unit ${Math.max(1, Math.ceil(unitsByPower[c.dataIndex])).toLocaleString()})`
+              ? `${c.raw.toLocaleString()} visitors${usableTraffic ? ` · about ${Math.ceil(c.raw / traffic).toLocaleString()} days` : ''}`
               : null
           }
         }
@@ -964,10 +1052,9 @@ function renderCharts() {
     }
   });
 
-  // Chart 4: Power over time - continuous curve up to (and past) now
-  const reach95 = unitsFor(0.95);
-  const endP = Math.min(Math.max(10, Math.ceil(Math.max(since, reach95 ?? since * 2, reqUnit ?? 0) * 1.2)), horizon);
-  const powerCurve = hasEffect ? unitGrid(endP).map(u => ({ x: u, y: powerAt(u) })) : [];
+  const reach95 = usableTraffic && visitorsByPower.at(-1) ? visitorsByPower.at(-1) / traffic : 0;
+  const endP = Math.max(10, Math.ceil(Math.max(since, reach95, reqUnit ?? 0) * 1.2));
+  const powerCurve = requiredTotal && usableTraffic ? unitGrid(endP).map(day => ({ x: day, y: plannedPower(day * traffic) })) : [];
 
   const powerCrossDataset = reqUnit ? [{
     label: '_power_cross',
@@ -1002,7 +1089,7 @@ function renderCharts() {
         borderColor: '#4e9e7e', borderWidth: 1.5, borderDash: [6, 4],
         pointRadius: 0, fill: false, order: 20,
       }, {
-        label: `Now (unit ${since})`,
+        label: `Elapsed days (${since})`,
         data: [{ x: since, y: 0 }, { x: since, y: 100 }],
         borderColor: '#c79a4f',
         backgroundColor: '#c79a4f',
@@ -1025,7 +1112,7 @@ function renderCharts() {
         tooltip: {
           filter: item => item.datasetIndex === 0,
           callbacks: {
-            title: items => (items.length ? `Unit ${Math.round(items[0].parsed.x).toLocaleString()}` : ''),
+            title: items => (items.length ? `Day ${Math.round(items[0].parsed.x).toLocaleString()}` : ''),
             label: c => `${fmt(c.parsed.y, 1)}% power`
           }
         }
@@ -1034,7 +1121,7 @@ function renderCharts() {
         x: {
           type: 'linear',
           min: 1, max: endP,
-          title: { display: true, text: 'Time units since test start', font: { size: 11 } },
+          title: { display: true, text: 'Planned days since launch', font: { size: 11 } },
           ticks: { maxTicksLimit: 12, font: { size: 10 }, precision: 0, callback: v => Math.round(v).toLocaleString() }
         },
         y: {
@@ -1053,20 +1140,15 @@ Chart.defaults.font.size = 10;
 Chart.defaults.color = '#6f7689';
 Chart.defaults.borderColor = '#d7dbe6';
 
-['scUplift', 'scSince'].forEach(id => {
-  document.getElementById(id).addEventListener('input', function(){
-    this.dataset.manual = '1';
-    // Keep the start date in step with the typed duration (in days)
-    if (id === 'scSince') syncDateFromSince();
-    chartsDirty = true;
-    renderCharts();
-    if (!_restoring) history.replaceState(null, '', '?' + buildStateParams().toString());
-  });
+document.getElementById('scSince').addEventListener('input', () => {
+  syncDateFromSince();
+  onPlanningInput();
 });
 
 // ── Start date → "running since" in days ────────────────────────────────────
 
 const SINCE_HINT_DEFAULT = document.getElementById('scSinceHint').textContent;
+const PLANNING_INPUTS = { planBase: 'scBaseline', planSplit: 'scSplit', planTraffic: 'scTraffic' };
 
 function localDateStr(d) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1137,8 +1219,15 @@ function buildStateParams() {
   const name = document.getElementById('testName').value.trim();
   if (name) p.set('name', name);
   p.set('metric', isCountMode() ? 'count' : 'binary');
-  const sd = document.getElementById('sdPerVisitor').value;
-  if (sd !== '') p.set('sd', sd);
+  const sd = document.getElementById('sdPerVisitor');
+  if (sd.value !== '') p.set(sd.dataset.source === 'daily' ? 'dailySd' : 'sd', sd.value);
+  if (sd.value !== '' && sd.dataset.sampleSize) p.set('sdSampleN', sd.dataset.sampleSize);
+  allGroupIds().forEach((id, i) => {
+    const field = document.getElementById(`${id}-sd`);
+    if (field.value === '') return;
+    p.set(`armSd${i}`, field.value);
+    if (field.dataset.sampleSize) p.set(`armSdN${i}`, field.dataset.sampleSize);
+  });
   p.set('scale', pChartScale());
   p.set('vis',   document.getElementById('sTotalVis').value);
   p.set('conf',  document.querySelector('input[name="sConf"]:checked')?.value || '0.95');
@@ -1150,6 +1239,10 @@ function buildStateParams() {
   p.set('since', document.getElementById('scSince').value);
   p.set('start', document.getElementById('scSinceDate').value);
   p.set('scupl', document.getElementById('scUplift').value);
+  Object.entries(PLANNING_INPUTS).forEach(([key, id]) => {
+    const value = document.getElementById(id).value;
+    if (value !== '') p.set(key, value);
+  });
   p.set('theme', document.documentElement.getAttribute('data-theme') || 'light');
   p.set('calc',  document.getElementById('calcToggle')?.dataset.state || 'off');
   p.set('proj',  document.getElementById('projToggle')?.checked ? '1' : '0');
@@ -1211,7 +1304,12 @@ function restoreFromParams() {
   });
   _restoring = true;
   document.querySelector(`input[name="sMetric"][value="${p.get('metric') === 'count' ? 'count' : 'binary'}"]`).checked = true;
-  if (p.has('sd')) document.getElementById('sdPerVisitor').value = p.get('sd');
+  const sampleSize = key => {
+    const size = Number(p.get(key));
+    return Number.isSafeInteger(size) && size >= 2 ? size : undefined;
+  };
+  if (p.has('dailySd')) setSdValue(p.get('dailySd'), 'daily');
+  else if (p.has('sd')) setSdValue(p.get('sd'), 'visitor', undefined, sampleSize('sdSampleN'));
   legacyDispIgnored = p.has('disp');
   updateTestName();
   _restoring = false;
@@ -1252,7 +1350,10 @@ function restoreFromParams() {
   const start = p.get('start');
   if (start) document.getElementById('scSinceDate').value = start;
   if (start !== '' && !applySinceDate()) syncDateFromSince();
-  if (p.has('scupl')) { const el = document.getElementById('scUplift');el.value = p.get('scupl'); el.dataset.manual = '1'; }
+  if (p.has('scupl')) document.getElementById('scUplift').value = p.get('scupl');
+  Object.entries(PLANNING_INPUTS).forEach(([key, id]) => {
+    if (p.has(key)) document.getElementById(id).value = p.get(key);
+  });
 
   const nv = Math.min(parseInt(p.get('nv')) || 0, COLORS.length);
   for (let i = 0; i < nv; i++) {
@@ -1270,6 +1371,9 @@ function restoreFromParams() {
   setKnobDisplay('ctrl', parseInt(p.get('cd')));
   document.getElementById('ctrl-n').value = p.get('cn') ?? 5000;
   document.getElementById('ctrl-c').value = p.get('cc') ?? 250;
+  allGroupIds().forEach((id, i) => {
+    if (p.has(`armSd${i}`)) setSdValue(p.get(`armSd${i}`), 'visitor', id, sampleSize(`armSdN${i}`));
+  });
   document.getElementById('sTotalVis').value = p.get('vis');
   updateMetricModeUI();
 
@@ -1283,6 +1387,7 @@ function restoreFromParams() {
   if (dz) {
     decodeDeepData(dz)
       .then(data => {
+        if (deepPending !== dz) return;
         setDeepData(data, dz);
         chartsDirty = true;
         renderCharts();
@@ -1290,6 +1395,7 @@ function restoreFromParams() {
         history.replaceState(null, '', '?' + buildStateParams().toString());
       })
       .catch(() => {
+        if (deepPending !== dz) return;
         deepPending = '';
         document.getElementById('deepInfo').textContent = 'The daily data in this link could not be read.';
       });

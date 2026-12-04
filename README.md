@@ -38,16 +38,9 @@ Use the fictional [sample data](demo-data.csv) to try an A/B test:
 
 ## Deep dive
 
-Turn on **Deep dive** in the header and import one row per group and day - e.g. an Adobe Workspace table with *Experience → Day*.
+Turn on **Deep dive** and import one row per group and day, for example an Adobe Workspace table with *Experience → Day*. Daily charts and breakdowns describe traffic and observed uplift per visitor-day. Returning visitors can count on multiple days.
 
-![Deep dive with checks, daily traffic, confidence and uplift over time](assets/deep-dive.jpg)
-
-- **Checks:** split changing over time, fading effect, full weeks, traffic piling up on a few days
-- **Charts:** traffic per day, p-value over time, uplift over time
-- **Breakdowns:** weekday, day of month, month
-- **Better projections:** based on the last 7, 14 or 28 days (or all days) instead of the average since the start
-
-Try it with the fictional [daily sample data](demo-daily.csv) - a test that looks like a clear win, until the Deep dive shows the effect wearing off.
+For the main A/B test, include an undated, deduplicated full-period row for each group or enter those totals separately. The importer leaves the main counts blank where it has only daily rows. Try the [daily sample data](demo-daily.csv) to see the descriptive charts.
 
 ## Statistical method
 
@@ -71,22 +64,20 @@ One-tailed tests are explicitly for an **increase**, selected in advance: `p = 1
 
 **Binary** is the default and requires conversions not to exceed visitors. Such input produces an explicit error; the calculator never silently changes models.
 
-For **Count per visitor** metrics, the observed mean is `conversions / visitors`. Enter one shared standard deviation across all visitors; its square is used as each group's visitor-level variance. The variance of a group mean is `s² / n`, and the mean-comparison standard error is `sqrt(s²/n_control + s²/n_variant)`. The relative-uplift interval uses the delta-method variance for the ratio `r = mean_variant / mean_control`:
+For **Count per visitor**, the mean is events divided by visitors. Enter a visitor SD for each group to use Welch's t-test and a delta-method interval for relative uplift. The standard error of the difference is `sqrt(s_control²/n_control + s_variant²/n_variant)`. The delta method for the ratio `r = mean_variant / mean_control` uses:
 
 ```text
-Var(r) ≈ r² · (s²/(n_control·mean_control²) +
-               s²/(n_variant·mean_variant²))
+Var(r) ≈ s_variant² / (n_variant · mean_control²) +
+         r² · s_control² / (n_control · mean_control²)
 ```
 
-The interval is `r ± z*sqrt(Var(r))`, converted to uplift by subtracting one. Without a valid visitor-level SD, count-mode p-values, intervals, power, projections and deep-dive results are unavailable. In **Calculate SD → Individual visitors**, paste one non-negative whole-number count per visitor across the test. The helper checks the row count and sum against the test totals and calculates the sample SD with `n − 1`. Aggregate spreadsheet imports select count mode and require a visitor-level SD to be entered separately. Shared links use the `sd` parameter. A legacy `disp` parameter triggers a notice. Both modes assume independent visitors and groups. Sparse samples, zero means and correlated observations require caution.
+With only a shared SD, the calculator uses a common variance and a normal approximation. Once any group has its own SD, each comparison requires a control SD and a variant SD. Legacy shared links remain compatible.
 
-In **Calculate SD → Daily averages**, paste one average per completed day, such as Booking Step Completions per Unique Visitor from Adobe Workspace. Decimal points and decimal commas work. The sample SD gives each day equal weight and describes day-to-day variation. Daily averages omit the spread among visitors within each day, so the count-mode A/B test requires visitor-level SD separately.
+In **Calculate SD → Individual visitors**, paste counts including zeros. An incomplete list can supply a sample SD. The warning stays visible because an export selected by outcome can bias the estimate. The main test still uses the full-period visitors and conversions. In **Frequencies**, use one row per exact conversion count and include the zero bucket. Paste a single frequency column for the selected group or one column per group (control first, variants in calculator order). This computes the same sample SD as expanded rows. In **Daily averages**, closing with a valid result stores the day-to-day SD separately from visitor-level inference.
 
-Zero visitors, negative counts, fractional counts and empty inputs cannot produce a result. With zero control conversions, relative uplift and its interval are explicitly undefined; the absolute difference and test remain available. In binary mode, zero variant conversions and a positive baseline give -100% uplift and a score interval with a finite upper bound, not a collapsed zero-width interval. A count-mode delta interval can be unavailable at a zero variant mean when no positive SD is supplied. No pseudocounts are added.
+For sparse binary results, Fisher's exact test supplies the p-value when any expected cell of the two-by-two table is below five. The relative score interval is withheld in those cases. A zero control mean makes relative uplift undefined.
 
-Power is an approximate normal-model planning calculation using the **separately chosen** relevant effect and the control mean as the baseline estimate. Binary power integrates the alternative distribution beyond the pooled-test cutoff; count power uses the shared SD and an unpooled mean-difference cutoff. Both include the appropriate rejection tails and apply Bonferroni to power planning. The target power is distinct from calculated power at current sample sizes. The assumed effect defaults to +10% and is never automatically replaced with observed uplift; existing shared `scupl` values still restore unchanged.
-
-Projection and daily-history charts consistently plot **p-value**, with a synchronized **Linear / Logarithmic** switch beside each p-value chart's copy button (linear by default). Lower means stronger evidence against no effect. Logarithmic charts floor values below 0.000001 for plotting only; tooltips retain the below-limit label. Projections are conditional scenarios, not probabilities of winning or a license to stop at a crossing. Adequate power does not establish sufficient calendar duration; plan business cycles and a stopping rule in advance.
+**Planning** uses a baseline rate (or mean per visitor), relevant relative effect, allocation by group, and expected new visitors per day. A blank baseline or split uses the valid observed values, and a blank traffic input uses full-period visitors divided by elapsed days. The approximate normal power calculation sizes every control-versus-variant comparison at the Bonferroni-adjusted threshold. Calendar duration is a separate estimate. Future p-value charts illustrate conditional scenarios and use a fixed-horizon test, which requires a prespecified stopping rule.
 
 Very small p-values display as **< 0.000001**, never a rounded zero or scientific notation. Normal tail probabilities are evaluated directly, avoiding cancellation from subtracting a near-one CDF. Decisions use the unrounded p-value. The **significance level (alpha)** is set by the selected confidence level and adjusted for multiple variants; it is not the measured p-value. All related statistical help panels and tooltips start with this relationship: for one variant, 95% confidence sets alpha to 0.05 (5%), and a measured p-value below alpha is statistically significant. Confidence is a setting, not 1 minus the p-value or a probability of winning.
 

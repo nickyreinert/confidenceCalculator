@@ -71,6 +71,7 @@ function splitTable(text) {
 // Workspace prefixes rows with "1.", "2." … - those are row numbers, not data
 const isRowIndexCell = c => /^\d+\.$/.test(c.trim());
 const isTotalLabel   = l => /^(total|totals|gesamt|summe|sum)\b|^(target\s+)?(experiences|activities)$/i.test(l.trim());
+const isRatioColumn = name => /\b(rate|ratio|lift|uplift|average|avg|mean|confidence|per|quote|durchschnitt)\b/i.test(name);
 
 // Dates as exported by Workspace, Excel or Sheets → 'YYYY-MM-DD' (or null).
 // Accepts 2026-10-20, 20.10.2026, 10/20/2026 (20/10/2026 if the first part > 12),
@@ -113,7 +114,7 @@ function countColumns(data, headerRows, width) {
 }
 
 function detectMapping(columns, labels) {
-  const visScore = name =>
+  const visScore = name => isRatioColumn(name) ? 0 :
     /unique\s*visitors?|eindeutige\s*besucher/i.test(name) ? 4 :
     /visitors?|besucher/i.test(name) ? 3 :
     /visits?|besuche/i.test(name) ? 2 :
@@ -124,10 +125,9 @@ function detectMapping(columns, labels) {
     : columns[0];
 
   const convPattern = /conversion|konversion|orders?|bestellung|purchase|kauf|lead|sign.?up|success|goal|ziel|click|klick|revenue|umsatz/i;
-  const notConv = /rate|rat\b|lift|confidence|konfidenz|average|avg|per\b/i;
   const others = columns.filter(c => c !== visCol);
-  const convCol = others.find(c => convPattern.test(c.name) && !notConv.test(c.name))
-    || others.find(c => !notConv.test(c.name) && visScore(c.name) === 0)
+  const convCol = others.find(c => convPattern.test(c.name) && !isRatioColumn(c.name))
+    || others.find(c => !isRatioColumn(c.name) && visScore(c.name) === 0)
     || others[0];
 
   const ctrlPattern = /control|kontroll|default|standard|original|baseline|^experience\s*a\b|^a$/i;
@@ -156,16 +156,7 @@ function analyzeImport(text) {
 
   const firstData = rows.findIndex(r => r.isData);
   if (firstData < 0) return { rows: [], columns: [], error: 'No rows with an experience name and at least two numbers found.' };
-  let data = rows.filter(r => r.isData);
-
-  // Drop a totals row regardless of its label: its counts equal the sum of all other rows
-  if (data.length >= 3) {
-    const countIdx = data[0].nums.map((n, i) => (n && !n.isPct ? i : -1)).filter(i => i >= 0);
-    data = data.filter(r => !countIdx.every(i => {
-      const others = data.reduce((s, o) => s + (o !== r && o.nums[i] ? o.nums[i].value : 0), 0);
-      return Math.abs(others - (r.nums[i]?.value ?? NaN)) <= Math.max(1, others * 0.001);
-    }));
-  }
+  const data = rows.filter(r => r.isData);
 
   const width = Math.max(...rows.map(r => r.cells.length));
   const headerRows = rows.slice(0, firstData).filter(r => !r.isData);
@@ -196,13 +187,8 @@ function analyzeDailyImport(parsed) {
 
   const labels = [...new Set(dated.map(r => r.label))];
   const rows = labels.map(label => {
-    const total = parsed.find(r => !r.date && r.label === label && columns.every(c => r.nums[c.index] && !r.nums[c.index].isPct));
-    if (total) return { label, nums: total.nums, fromTotal: true };
-    const nums = Array(width).fill(null);
-    columns.forEach(c => {
-      nums[c.index] = { value: dated.filter(r => r.label === label).reduce((s, r) => s + r.nums[c.index].value, 0), isPct: false };
-    });
-    return { label, nums, fromTotal: false };
+    const totals = parsed.filter(r => !r.date && r.label === label && r.counts >= 2);
+    return { label, nums: totals.length === 1 ? totals[0].nums : null };
   });
 
   const dates = [...new Set(dated.map(r => r.date))].sort();
@@ -229,8 +215,8 @@ function buildDailyData(model, groupLabels) {
     const g = groups.find(x => x.label === r.label);
     const i = index.get(r.date);
     if (!g || i === undefined) return;
-    g.n[i] += Math.round(r.nums[model.visCol]?.value || 0);
-    g.c[i] += Math.round(r.nums[model.convCol]?.value || 0);
+    g.n[i] += r.nums[model.visCol].value;
+    g.c[i] += r.nums[model.convCol].value;
   });
   return { dates, groups };
 }
@@ -252,6 +238,10 @@ function closeImport() {
 
 function openSdCalculator() {
   const dialog = document.getElementById('sdCalculatorDialog');
+  const scope = document.getElementById('sdGroup');
+  const options = [{ value: '', label: 'All groups (shared SD)' },
+    { value: 'ctrl', label: 'Control' }, ...variants.map(vr => ({ value: vr.id, label: vr.label }))];
+  fillSelect(scope, options, options.some(option => option.value === scope.value) ? scope.value : '');
   if (!dialog.open) dialog.showModal();
   document.getElementById('sdVisitorTable').focus();
   onSdTableInput();
@@ -261,94 +251,146 @@ function closeSdCalculator() {
   document.getElementById('sdCalculatorDialog').close();
 }
 
-function onSdTableInput() {
-  const daily = document.querySelector('input[name="sdInputMode"]:checked').value === 'daily';
-  const table = document.getElementById('sdVisitorTable');
-  const status = document.getElementById('sdTableStatus');
-  const apply = document.getElementById('sdApply');
-  document.getElementById('sdVisitorHint').hidden = daily;
-  document.getElementById('sdDailyHint').hidden = !daily;
-  document.getElementById('sdClose').textContent = daily ? 'Close' : 'Cancel';
-  table.setAttribute('aria-describedby', daily ? 'sdDailyHint' : 'sdVisitorHint');
-  table.placeholder = daily ? 'Conversions per visitor by day\n1.3187\n1.1522\n1.2304' : 'Conversions per visitor\n0\n1\n0\n2';
-  apply.hidden = daily;
-  apply.disabled = true;
-  delete apply.dataset.sd;
-
-  const fail = message => {
-    status.className = 'import-status import-status--err';
-    status.textContent = message;
-  };
-  // In a single column of averages, an unquoted comma is a decimal separator.
-  const rows = daily ? tableLines(table.value).map(line => splitDelimitedLine(line, '\t')) : splitTable(table.value);
-  const unit = daily ? 'day' : 'visitor';
-  if (!rows.length) {
-    status.className = 'import-status';
-    status.textContent = daily ? 'Enter daily averages to calculate their sample SD.' : 'Enter visitor-level values to check the table.';
-    return;
-  }
-  if (rows.some(row => row.filter(cell => cell !== '').length !== 1)) {
-    fail(`Use a single column with one value per ${unit}.`);
-    return;
-  }
-  const cells = rows.map(row => row.find(cell => cell !== '') ?? '');
-  if (/^[a-z]/i.test(cells[0]) && /visitor|conversion|event|value|count|average|daily|rate/i.test(cells[0])) cells.shift();
-  const values = [];
-  for (const cell of cells) {
-    const parsed = daily
-      ? (/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(cell) ? { value: Number(cell.replace(',', '.')) } : null)
-      : parseNumberCell(cell);
-    const valid = daily ? Number.isFinite(parsed?.value) : Number.isSafeInteger(parsed?.value);
-    if (!valid || parsed.isPct || parsed.value < 0) {
-      fail(daily ? 'Every daily average must be a non-negative number, such as 1.25 or 1,25.' : 'Every visitor value must be a non-negative whole number.');
-      return;
-    }
-    values.push(parsed.value);
-  }
-
-  let visitorTotals;
-  if (!daily) {
-    const ids = allGroupIds();
-    const expectedVisitors = ids.reduce((sum, id) => sum + Number(document.getElementById(id + '-n').value), 0);
-    const expectedConversions = ids.reduce((sum, id) => sum + Number(document.getElementById(id + '-c').value), 0);
-    const sum = values.reduce((total, value) => total + value, 0);
-    visitorTotals = `${values.length.toLocaleString()} visitors, ${sum.toLocaleString()} conversions`;
-    if (values.length !== expectedVisitors || sum !== expectedConversions) {
-      fail(`Table mismatch: found ${visitorTotals}; expected ${expectedVisitors.toLocaleString()} visitors and ${expectedConversions.toLocaleString()} conversions.`);
-      return;
-    }
-  }
-  if (values.length < 2) {
-    fail(`At least two ${daily ? 'daily averages' : 'visitor values'} are needed to estimate a sample SD.`);
-    return;
-  }
-
-  let mean = 0, squaredDifferences = 0;
-  values.forEach((value, index) => {
+function sdTableSummary(values) {
+  let n = 0, sum = 0, mean = 0, squaredDifferences = 0;
+  for (const [value, frequency] of values) {
+    if (frequency === 0) continue;
+    const next = n + frequency;
     const delta = value - mean;
-    mean += delta / (index + 1);
-    squaredDifferences += delta * (value - mean);
-  });
-  const sd = Math.sqrt(squaredDifferences / (values.length - 1));
-  if (!Number.isFinite(sd)) {
-    fail('These values are too large to calculate a sample SD.');
-    return;
+    if (n > 0) squaredDifferences += delta ** 2 * (n / next) * frequency;
+    mean += delta * (frequency / next);
+    sum += value * frequency;
+    n = next;
   }
-  status.className = 'import-status import-status--ok';
-  if (daily) {
-    status.textContent = `Sample SD across ${values.length.toLocaleString()} days: ${sd.toPrecision(6)}.`;
-  } else {
-    status.textContent = `✓ Consistent: ${visitorTotals}. Sample SD per visitor: ${sd.toPrecision(6)}.`;
-    apply.disabled = false;
-    apply.dataset.sd = String(sd);
-  }
+  return { n, sum, sd: Math.sqrt(squaredDifferences / (n - 1)) };
 }
 
-function applyCalculatedSd() {
-  const sd = Number(document.getElementById('sdApply').dataset.sd);
-  if (!Number.isFinite(sd) || sd < 0) return;
-  document.getElementById('sdPerVisitor').value = String(sd);
-  setMetricMode('count');
+function sdSampleMismatch(summary, groupId) {
+  const ids = groupId ? [groupId] : allGroupIds();
+  const totals = suffix => ids.map(id => document.getElementById(id + suffix).value);
+  const visitors = totals('-n'), conversions = totals('-c');
+  if ([...visitors, ...conversions].includes('')) return 'Test totals are missing, so this estimate is treated as a sample.';
+  const expectedN = visitors.reduce((total, value) => total + Number(value), 0);
+  const expectedC = conversions.reduce((total, value) => total + Number(value), 0);
+  if (summary.n === expectedN && summary.sum === expectedC) return '';
+  return `Table mismatch. Found ${summary.n.toLocaleString()} visitors and ${summary.sum.toLocaleString()} conversions. Expected ${expectedN.toLocaleString()} visitors and ${expectedC.toLocaleString()} conversions.`;
+}
+
+function onSdTableInput() {
+  const mode = document.querySelector('input[name="sdInputMode"]:checked').value;
+  const daily = mode === 'daily';
+  const frequencies = mode === 'frequencies';
+  const table = document.getElementById('sdVisitorTable');
+  const scope = document.getElementById('sdGroup');
+  const status = document.getElementById('sdTableStatus');
+  const apply = document.getElementById('sdApply');
+  const close = document.getElementById('sdClose');
+  const hint = daily ? 'sdDailyHint' : frequencies ? 'sdFrequenciesHint' : 'sdVisitorHint';
+  for (const id of ['sdDailyHint', 'sdFrequenciesHint', 'sdVisitorHint']) document.getElementById(id).hidden = id !== hint;
+  table.setAttribute('aria-describedby', hint);
+  table.placeholder = daily ? 'Conversions per visitor by day\n1.3187\n1.1522\n1.2304'
+    : frequencies ? 'Conversions per visitor\tVisitors\n0\t70\n1\t100\n2\t30'
+      : 'Conversions per visitor\n0\n1\n0\n2';
+  close.textContent = daily ? 'Close' : 'Cancel';
+  close.classList.remove('import-btn--primary');
+  delete close.dataset.results;
+  apply.hidden = daily;
+  apply.disabled = true;
+  apply.textContent = 'Use SD';
+  delete apply.dataset.results;
+
+  const showStatus = (message, severity = '') => {
+    status.className = 'import-status' + (severity ? ` import-status--${severity}` : '');
+    status.textContent = message;
+  };
+
+  // In a single column of averages, an unquoted comma is a decimal separator.
+  const rows = daily ? tableLines(table.value).map(line => splitDelimitedLine(line, '\t')) : splitTable(table.value);
+  const multipleGroups = frequencies && rows.some(row => row.length > 2);
+  document.getElementById('sdGroupChoice').hidden = daily || multipleGroups;
+  if (!rows.length) {
+    showStatus(daily ? 'Enter daily values to calculate their sample SD.' : 'Enter visitor values to calculate their sample SD.');
+    return;
+  }
+  const groupIds = multipleGroups ? allGroupIds() : [scope.value];
+  const columnCount = frequencies ? groupIds.length + 1 : 1;
+  if (frequencies ? rows.some(row => row.length !== columnCount)
+    : rows.some(row => row.filter(cell => cell !== '').length !== 1)) {
+    showStatus(frequencies ? `Use two columns, or ${allGroupIds().length + 1} columns to paste frequencies for every group.`
+      : `Use a single column with one value per ${daily ? 'day' : 'visitor'}.`, 'err');
+    return;
+  }
+
+  const cells = frequencies ? rows : rows.map(row => [row.find(cell => cell !== '')]);
+  if (/^[a-z]/i.test(cells[0][0]) && /visitor|conversion|event|value|count|average|daily|rate|bucket/i.test(cells[0][0])) cells.shift();
+  const byGroup = groupIds.map(() => []);
+  const decimal = /^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:e[+-]?\d+)?$/i;
+  for (const [first, ...counts] of cells) {
+    const weights = frequencies ? counts.map(cell => {
+      const count = parseNumberCell(cell);
+      return count && !count.isPct ? count.value : NaN;
+    }) : [1];
+    if (weights.some(value => !Number.isSafeInteger(value) || value < 0)) {
+      showStatus('Visitor frequencies must be non-negative whole numbers.', 'err');
+      return;
+    }
+    const bucket = frequencies ? /^(\d+)\s*[-–]\s*(\d+)$/.exec(first) : null;
+    const value = bucket && bucket[1] === bucket[2] ? bucket[1] : first;
+    if (frequencies && weights.every(weight => weight === 0) && (bucket || /^\d+\+$/.test(first))) continue;
+    const parsed = daily ? (decimal.test(value) ? Number(value.replace(',', '.')) : NaN) : parseNumberCell(value)?.value;
+    if (daily ? !Number.isFinite(parsed) || parsed < 0 : !Number.isSafeInteger(parsed) || parsed < 0 || value.endsWith('%')) {
+      showStatus(daily ? 'Every daily value must be a non-negative number.'
+        : frequencies ? 'Every populated bucket must represent one exact conversion count. Check ranges and overflow buckets.'
+          : 'Every visitor value must be a non-negative whole number.', 'err');
+      return;
+    }
+    weights.forEach((value, i) => byGroup[i].push([parsed, value]));
+  }
+
+  const summaries = byGroup.map(sdTableSummary);
+  if (summaries.some(summary => !Number.isSafeInteger(summary.n) || summary.n < 2)) {
+    showStatus(`At least two ${daily ? 'daily values' : 'visitors per group'} are needed to estimate a sample SD.`, 'err');
+    return;
+  }
+  if (summaries.some(summary => !Number.isFinite(summary.sd) || (!daily && !Number.isSafeInteger(summary.sum)))) {
+    showStatus('These values are too large to calculate a sample SD.', 'err');
+    return;
+  }
+
+  if (daily) {
+    const { n, sd } = summaries[0];
+    showStatus(`Sample SD across ${n.toLocaleString()} days: ${sd.toPrecision(6)}.`, 'ok');
+    close.textContent = 'Close & use daily SD';
+    close.classList.add('import-btn--primary');
+    close.dataset.results = JSON.stringify([{ sd }]);
+    return;
+  }
+
+  const messages = [];
+  let sampled = false;
+  const results = summaries.map((summary, i) => {
+    const id = groupIds[i];
+    const label = id ? (id === 'ctrl' ? 'Control' : variants.find(vr => vr.id === id).label) : 'Shared';
+    const mismatch = sdSampleMismatch(summary, id);
+    sampled ||= !!mismatch;
+    messages.push(`${label} sample SD: ${summary.sd.toPrecision(6)} from ${summary.n.toLocaleString()} visitors. ${mismatch || '✓ Consistent with test totals.'}`);
+    return { sd: summary.sd, groupId: id, sampleSize: mismatch ? summary.n : undefined };
+  });
+  if (sampled) messages.push('Use a representative sample. An export sorted by conversions can bias this estimate.');
+  showStatus(messages.join(' '), sampled ? 'warn' : 'ok');
+  apply.textContent = sampled ? 'Use sample SD' : 'Use SD';
+  apply.disabled = false;
+  apply.dataset.results = JSON.stringify(results);
+}
+
+function applyCalculatedSd(fromClose = false) {
+  const results = document.getElementById(fromClose ? 'sdClose' : 'sdApply').dataset.results;
+  if (results) {
+    for (const { sd, groupId, sampleSize } of JSON.parse(results)) {
+      setSdValue(String(sd), fromClose ? 'daily' : 'visitor', groupId, sampleSize);
+    }
+    setMetricMode('count');
+  }
   closeSdCalculator();
 }
 
@@ -391,9 +433,23 @@ function importGroups(model) {
   const rest = model.rows.filter((_, i) => i !== model.ctrlIdx);
   return [ctrl, ...rest].map(r => ({
     label: r.label,
-    n: Math.round(r.nums[model.visCol].value),
-    c: Math.round(r.nums[model.convCol].value),
+    n: r.nums?.[model.visCol]?.value ?? null,
+    c: r.nums?.[model.convCol]?.value ?? null,
   }));
+}
+
+function importMappingError(model) {
+  const selected = [model.visCol, model.convCol];
+  if (selected[0] === selected[1]) return 'Visitors and conversions use the same column.';
+  if (selected.some(i => isRatioColumn(model.columns.find(c => c.index === i).name))) {
+    return 'Select columns with visitor and event counts. Rates and averages are computed from those counts.';
+  }
+  const rows = [...model.rows.filter(r => r.nums), ...(model.daily?.dated ?? [])];
+  if (rows.some(r => selected.some(i => !r.nums[i] || r.nums[i].isPct ||
+    !Number.isSafeInteger(r.nums[i].value) || r.nums[i].value < 0))) {
+    return 'Visitor and conversion counts must be non-negative whole numbers in every selected row.';
+  }
+  return '';
 }
 
 function renderImportPreview() {
@@ -419,21 +475,21 @@ function renderImportPreview() {
 
   const groups = importGroups(importModel);
   const used = groups.slice(0, IMPORT_MAX_GROUPS);
-  const sameCol = importModel.visCol === importModel.convCol;
+  const mappingError = importMappingError(importModel);
   const msgs = [];
   if (groups.length > IMPORT_MAX_GROUPS) msgs.push(`Only the first ${IMPORT_MAX_GROUPS - 1} variants are imported (max. 5).`);
-  if (sameCol) msgs.push('Visitors and conversions use the same column.');
+  if (mappingError) msgs.push(mappingError);
   msgs.push('Aggregate imports use count mode; visitor-level SD is not included. Enter or calculate one before statistical results are available.');
-  status.className = 'import-status' + (sameCol ? ' import-status--err' : msgs.length ? ' import-status--warn' : ' import-status--ok');
+  status.className = 'import-status ' + (mappingError ? 'import-status--err' : 'import-status--warn');
   const daily = importModel.daily;
   const dailyTxt = daily
     ? ` Daily data: ${daily.spanDays} days (${fmtShortDate(daily.from)} - ${fmtShortDate(daily.to)}) - opens the Deep dive.`
-      + (importModel.rows.some(r => r.fromTotal) ? ' Card totals come from the total rows.' : '')
+    + (used.some(g => g.n === null) ? ' Add deduplicated full-period totals for each missing group before analyzing results.' : ' Cards use the full-period total rows.')
     : '';
   const summary = `${used.length} groups detected - check the mapping, then apply.`;
   status.textContent = `${summary} ${msgs.join(' ')}${dailyTxt}`;
 
-  const fmtInt = n => n.toLocaleString();
+  const fmtInt = n => n === null ? '—' : n.toLocaleString();
   preview.innerHTML = `
     <table>
       <thead><tr><th>Row</th><th>→ Card</th><th class="num">Visitors</th><th class="num">Conversions</th><th class="num">Rate</th></tr></thead>
@@ -447,11 +503,11 @@ function renderImportPreview() {
         </tr>`).join('')}
       </tbody>
     </table>`;
-  apply.disabled = sameCol;
+  apply.disabled = !!mappingError;
 }
 
 function applyImport() {
-  if (!importModel || importModel.rows.length < 2) return;
+  if (!importModel || importModel.rows.length < 2 || importMappingError(importModel)) return;
   const groups = importGroups(importModel).slice(0, IMPORT_MAX_GROUPS);
 
   _restoring = true;
@@ -461,18 +517,16 @@ function applyImport() {
 
   const ids = allGroupIds();
   document.querySelector('input[name="sMetric"][value="count"]').checked = true;
-  document.getElementById('sdPerVisitor').value = '';
-  const total = groups.reduce((s, g) => s + g.n, 0);
+  setSdValue('');
+  setSdValue('', 'visitor', 'ctrl');
+  const total = groups.some(g => g.n === null) ? null : groups.reduce((s, g) => s + g.n, 0);
   groups.forEach((g, i) => {
-    document.getElementById(ids[i] + '-n').value = g.n;
-    document.getElementById(ids[i] + '-c').value = g.c;
+    document.getElementById(ids[i] + '-n').value = g.n ?? '';
+    document.getElementById(ids[i] + '-c').value = g.c ?? '';
     setKnobDisplay(ids[i], total > 0 ? Math.round(g.n / total * 100) : Math.round(100 / ids.length));
   });
-  document.getElementById('sTotalVis').value = total;
+  document.getElementById('sTotalVis').value = total ?? '';
   updateMetricModeUI();
-
-  // Let the projection pick up the observed uplift from the new data
-  delete document.getElementById('scUplift').dataset.manual;
 
   if (importModel.daily) {
     setDeepData(buildDailyData(importModel, groups.map(g => g.label)));

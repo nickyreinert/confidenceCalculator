@@ -69,7 +69,7 @@ const TOUR_STEPS = [
   {
     target: [headerToggle('deepToggle')],
     title: 'Deep dive: why it matters',
-    text: `Add a <em>Day</em> breakdown in Adobe (Experience → Day), import it and switch this on. You'll see how the test developed day by day and catch what totals hide: a broken split, an effect that wears off, traffic piling up on a few days. Projections then use your recent traffic, too.`,
+    text: `Add a <em>Day</em> breakdown in Adobe (Experience → Day), import it and switch this on. You'll see how the test developed day by day and catch what totals hide: a broken split, an effect that wears off, traffic piling up on a few days. Use full-period unique visitor totals for the main A/B results.`,
   },
 ];
 

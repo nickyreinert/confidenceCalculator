@@ -1,6 +1,6 @@
 const SIGNIFICANCE_HELP = {
   tooltip: '95% confidence means accepting a 5% false-alarm risk when no real effect exists: this is alpha (0.05). A p-value below alpha is statistically significant. With more variants, alpha is divided between comparisons.',
-  deep: `<p><strong>How these fit together:</strong> Confidence level is your chosen setting for judging significance. For one variant, 95% confidence means accepting a 5% false-alarm risk when no real effect exists in a preplanned test. This 5% is the <strong>significance level</strong>, called <strong>alpha</strong> (0.05). The <strong>p-value</strong> comes from your data: below alpha means statistically significant; at or above alpha means not significant. With more variants, alpha is divided between comparisons. For binary metrics, the matching two-sided score interval excludes zero exactly when the test is significant; count-metric intervals use a separate delta-method approximation. This is not a probability that the variant wins, and confidence is not 1 minus the p-value.</p>`,
+  deep: `<p><strong>How these fit together:</strong> Confidence level is your chosen setting for judging significance. For one variant, 95% confidence means accepting a 5% false-alarm risk when no real effect exists in a preplanned test. This 5% is the <strong>significance level</strong>, called <strong>alpha</strong> (0.05). The <strong>p-value</strong> comes from your data: below alpha means statistically significant; at or above alpha means not significant. With more variants, alpha is divided between comparisons. For binary score tests, the matching two-sided score interval excludes zero when the test is significant; count-metric intervals use a separate delta-method approximation. This is not a probability that the variant wins, and confidence is not 1 minus the p-value.</p>`,
 };
 
 // Each entry: id, tooltip, deep (full HTML for sidebar body)
@@ -12,7 +12,7 @@ const CONCEPTS = {
       <p>Repeat the experiment and calculate a NEW interval each time. About 95 out of 100 intervals constructed using a 95% confidence method would contain the TRUE effect, which could be positive, negative, or zero.</p>
       <p>Coverage concerns different intervals across experiments with a fixed true effect, not 95% of future results falling inside today's interval. It is not a 95% probability the variant wins or the measured uplift will repeat.</p>
       <p>For matching tests and intervals, a 95% confidence level corresponds to significance level α = 5%. The selected confidence level is not <code>1 − p-value</code>.</p>
-      <p>For binary metrics, the relative uplift interval inverts a two-sample score test for a rate ratio. Excluding zero matches the two-sided significance decision. Count metrics instead use a delta-method interval from visitor-level variances, so endpoints need not match the mean-difference test decision exactly. Multiple comparisons use the same Bonferroni-adjusted α. A one-sided increase test uses a lower bound.</p>
+      <p>The binary score interval inverts a two-sample score test for a rate ratio. For sparse results, Fisher’s exact test supplies a p-value and the score interval is withheld. Count metrics instead use a delta-method interval from visitor-level variances, so endpoints need not match the mean-difference test decision exactly. Multiple comparisons use the same Bonferroni-adjusted α. A one-sided increase test uses a lower bound.</p>
       <h4>Common thresholds</h4>
       <ul>
         <li><strong>90%</strong> - exploratory tests, low-stakes decisions</li>
@@ -30,15 +30,15 @@ const CONCEPTS = {
     label: 'Binary and count metrics',
     tooltip: 'Choose Binary for at most one conversion per visitor, or Count per visitor for repeatable events.',
     deep: `<p><strong>Binary</strong> is the default and requires conversions ≤ visitors. The calculator reports an input error rather than silently changing the statistical model.</p>
-      <p><strong>Count per visitor</strong> compares group means using the same entered SD for all groups: <code>SE² = s²/n₁ + s²/n₂</code>. The relative-uplift interval (a ratio of means) uses the delta method. A missing SD blocks p-values, intervals, power, projections and deep-dive results rather than substituting an assumed variance.</p>
-      <p>Spreadsheet totals switch to count mode because aggregate visitor and event totals do not include visitor-level spread. Enter an SD or calculate it from one visitor-level table covering the whole test.</p>`
+      <p><strong>Count per visitor</strong> compares group means with <code>SE² = s₁²/n₁ + s₂²/n₂</code>. With separate visitor SDs, it uses Welch’s t-test. A shared SD assumes the same spread in all groups. The relative-uplift interval (a ratio of means) uses the delta method. A missing SD blocks p-values, intervals, power, projections and deep-dive results rather than substituting an assumed variance.</p>
+      <p>Spreadsheet totals switch to count mode because aggregate visitor and event totals do not include visitor-level spread. Enter a visitor SD per group or calculate it from visitor counts or frequencies.</p>`
   },
   sdPerVisitor: {
     label: 'SD per visitor',
-    tooltip: 'One shared estimate of how much visitor-level conversion counts vary around their mean.',
-    deep: `<p>Enter the standard deviation of conversion counts across <strong>all visitors in the test</strong>, not a separate SD for each group. The calculator uses its square as the visitor-level variance for each group: <code>Var(mean) = SD² / visitors</code>. For relative uplift, the interval uses the delta method for a ratio of means.</p>
-      <p>With one non-negative whole-number count per visitor, the helper checks the row count and sum against the test totals. The sample SD uses <code>n − 1</code> and is itself an estimate.</p>
-      <p>In <strong>Daily averages</strong>, paste one conversions-per-visitor value per day, including decimals. The sample SD describes how the averages vary across days. Daily averages omit the variation among visitors within each day. Count-mode test results require an SD at the visitor level.</p>`
+    tooltip: 'How much conversion counts vary across visitors. Use a separate SD per group when spread differs.',
+    deep: `<p>Enter a visitor SD in each group for Welch’s test. A shared SD assumes comparable spread across all visitors in the test. The square of each SD is the visitor variance. The sample SD uses <code>n − 1</code> and is itself an estimate.</p>
+      <p>Paste a list including visitors with zero conversions, or paste visitor frequencies for exact counts. Partial samples are accepted with a warning. A representative sample can estimate the spread. Selecting visitors by how often they converted can bias the estimate.</p>
+      <p>In <strong>Daily averages</strong>, paste one conversions-per-visitor value per day, including decimals. <strong>Close &amp; use daily SD</strong> saves the result in the main SD field as <strong>SD across days</strong>. Daily averages omit the variation among visitors within each day. Count-mode test results require an SD at the visitor level.</p>`
   },
   interval: {
     label: 'Uplift confidence interval',
@@ -48,7 +48,7 @@ const CONCEPTS = {
       <p>For binary metrics, a two-sided interval excluding zero matches a significant result. Count-metric intervals use the delta method and can differ slightly from the mean-difference test. A one-sided increase test shows a lower bound with no upper limit. Not significant does not mean no effect.</p>
       <p>Across repeated experiments, a 95% method produces intervals containing the true effect about 95% of the time. This is not a 95% probability the variant wins.</p>
       <p>With multiple variants, the displayed level is Bonferroni-adjusted per comparison; the selected level applies to the family. Zero control conversions make relative uplift and its interval undefined; the absolute difference and test remain available.</p>
-      <p>Binary intervals use a two-sample score approximation. Count-per-visitor intervals use a delta-method approximation from the shared visitor-level variance. Sparse samples, zero means and correlated observations need caution.</p>
+      <p>Binary intervals use a two-sample score approximation. Count-per-visitor intervals use a delta-method approximation from the visitor-level variances. Sparse samples, zero means and correlated observations need caution.</p>
     `
   },
   pvalue: {
@@ -132,7 +132,7 @@ const CONCEPTS = {
       <p>IF a real effect of the SPECIFIED SIZE exists, 80 out of 100 comparable experiments would detect it as statistically significant at 80% power.</p>
       <p>Choose a separate, relevant effect size for planning. Power calculated from today's observed uplift is not independent evidence that the result is correct. The calculator never automatically copies observed uplift into this assumption.</p>
       <p>Power concerns false negatives conditional on an assumed effect. Significance level α concerns false positives when the true effect is zero. Neither is the probability that today's decision is right.</p>
-      <p>In count mode, power uses the same shared per-visitor SD as the result calculation and is unavailable until an SD is entered.</p>
+      <p>Count-mode power uses visitor SDs. Set the planning baseline and split for the target design. Enter expected new visitors per day to estimate duration.</p>
       <p><code>Power = 1 − β</code>, where β is the Type-II error rate. At <strong>80% power</strong>, you still miss the assumed real effect 20% of the time.</p>
       <p>Power is not part of the p-value calculation for the observed result. It helps you estimate before the test starts how many visitors are needed to reliably detect an effect.</p>
       <p>Sufficient power does not establish sufficient calendar duration. Plan business cycles and a stopping rule in advance; do not repeatedly check and stop when significance appears.</p>
@@ -184,14 +184,9 @@ const CONCEPTS = {
     `
   },
   recentTraffic: {
-    label: 'Traffic basis',
-    tooltip: 'Projections need to know how many visitors are coming in now. Recent days say more about that than the average since the start.',
-    deep: `
-      <p>Projections answer "how long until…?" - so they need today's traffic, not last year's.</p>
-      <p>Without daily data, the calculator divides all visitors by the days the test has been running. That's fine when traffic is steady. When it isn't - say 390 quiet days and then 10 busy ones - the average is far too low and projections become far too pessimistic.</p>
-      <p>With daily data, you choose: the average of the last 7, 14 or 28 days, or of all pasted days. Today is left out while it's still running, because a half day would pull the average down.</p>
-      <p><strong>Tip:</strong> 14 days evens out weekday swings. Use 7 days if traffic just changed, 28 days if it's very bumpy. <em>All days</em> only fits when traffic has been steady the whole time.</p>
-    `
+    label: 'Daily traffic summary',
+    tooltip: 'Average daily visitors in the selected window. This may include returning visitors.',
+    deep: `<p>The summary averages the daily visitor counts across your selected window. Where earlier days are available, it leaves out the current partial day.</p><p>For projections, enter the expected number of <strong>new visitors per day</strong>. A visitor who returns tomorrow still belongs to the same test cohort.</p>`
   }
 };
 

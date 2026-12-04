@@ -127,8 +127,9 @@
         </div>
       </div>
       <div class="fg count-only" id="sharedSdControl" hidden>
-        <label for="sdPerVisitor">SD per visitor <button type="button" class="help-btn" data-concept="sdPerVisitor" onclick="openConcept('sdPerVisitor')">?</button></label>
-        <input type="number" id="sdPerVisitor" min="0" step="any" oninput="recalc()">
+        <label for="sdPerVisitor"><span id="sdValueLabel">Shared SD per visitor</span> <button type="button" class="help-btn" data-concept="sdPerVisitor" onclick="openConcept('sdPerVisitor')">?</button></label>
+        <input type="number" id="sdPerVisitor" min="0" step="any" oninput="onManualSdInput(this)">
+        <span class="hint" id="sdSourceHint" hidden>Calculated from daily values. Enter an SD per visitor for A/B test results.</span>
         <button type="button" class="import-btn" onclick="openSdCalculator()">Calculate SD</button>
       </div>
       <!-- Projection inputs -->
@@ -145,17 +146,32 @@
       <div class="fg">
         <label for="scSince">Running since</label>
         <div class="since-row">
-          <input type="number" id="scSince" value="1" min="1" step="1" oninput="chartsDirty=true;renderCharts()">
+          <input type="number" id="scSince" value="1" min="1" step="1">
           <input type="date" id="scSinceDate" aria-label="Test start date" title="Pick the start date - counts the days since then" onchange="onSinceDateChange()">
         </div>
         <span class="hint" id="scSinceHint">Days since test start.</span>
       </div>
       <div class="fg">
         <label for="scUplift">Assumed relevant effect for power (%) <button class="help-btn" data-concept="power" onclick="openConcept('power')">?</button></label>
-        <input type="number" id="scUplift" value="10" step="0.5" min="-100" oninput="chartsDirty=true;renderCharts()">
+        <input type="number" id="scUplift" value="10" step="0.5" min="-100" oninput="onPlanningInput()">
         <span class="hint">Separate planning assumption, never filled from observed uplift.</span>
         <output class="hint" id="currentPower" for="scUplift ctrl-n"></output>
       </div>
+      <div class="fg">
+        <label id="scBaselineLabel" for="scBaseline">Planning baseline rate (%)</label>
+        <input type="number" id="scBaseline" min="0" max="100" step="any" placeholder="Observed control rate" oninput="onPlanningInput()">
+      </div>
+      <div class="fg">
+        <label for="scSplit">Planned traffic split</label>
+        <input type="text" id="scSplit" placeholder="e.g. 50 / 25 / 25" aria-describedby="scSplitHint" oninput="onPlanningInput()">
+        <span class="hint" id="scSplitHint">Use one weight per group, Control first. Leave blank to use the observed split.</span>
+      </div>
+      <div class="fg">
+        <label for="scTraffic">Expected new visitors per day</label>
+        <input type="number" id="scTraffic" min="1" step="any" placeholder="Period visitors ÷ days" oninput="onPlanningInput()">
+        <span class="hint">Count each visitor when they first enter the test.</span>
+      </div>
+      <output class="hint" id="planningStatus" for="scBaseline scSplit scTraffic scUplift"></output>
       <div class="alert alert-info sidebar-help-note">
         Plan the target before you stare at the result: confidence level, running time and visitors. Checking every day and stopping the second it looks good is p-hacking. <button class="help-btn" data-concept="pvalue" onclick="openConcept('pvalue')">?</button>
       </div>
@@ -165,7 +181,7 @@
     <div id="deepSidebarLabel" class="sidebar-section-label proj-hidden">Deep dive</div>
     <div id="deepSidebar" class="sidebar-projection proj-hidden">
       <div class="radio-group">
-        <span class="radio-label">Traffic basis <button class="help-btn" data-tooltip="With daily data, projections use the average traffic of the most recent days instead of the average since the start. Today is left out while it's still running." onclick="openConcept('recentTraffic')">?</button></span>
+        <span class="radio-label">Traffic summary window <button class="help-btn" data-tooltip="Average daily visitors in the selected window. This can include returning visitors." onclick="openConcept('recentTraffic')">?</button></span>
         <div class="radio-pills" id="windowRadios">
           <label class="radio-pill"><input type="radio" name="sWindow" value="7" onchange="recalc()"><span>Last 7 days</span></label>
           <label class="radio-pill"><input type="radio" name="sWindow" value="14" checked onchange="recalc()"><span>14 days</span></label>
@@ -189,9 +205,10 @@
       You selected <strong id="bfTargetConf">95%</strong> confidence overall. With <strong id="bfCount">2</strong> variants, each interval uses a stricter <strong id="bfAlpha">97.5%</strong> confidence level to limit false alarms across comparisons. Your sidebar selection stays unchanged. <button class="help-btn" data-concept="bonferroni" onclick="openConcept('bonferroni')">?</button>
     </div>
     <div id="sdRequiredAlert" class="alert alert-warn" hidden role="status">
-      Count metrics require one SD per visitor shared across all groups. Enter it or calculate it from the visitor table.
+      <span id="sdRequiredMessage">Enter an SD per visitor for each group, or a shared SD if the groups have similar spread.</span>
       <button type="button" class="import-btn" onclick="openSdCalculator()">Calculate SD</button>
     </div>
+    <div id="sdSampleAlert" class="alert alert-warn" hidden role="status">Visitor SD uses an unverified sample. Check how the export selected visitors. A list sorted by conversions can bias the SD, p-values, and intervals.</div>
     <div id="legacyDispAlert" class="alert alert-warn" hidden role="status">
       This older shared link contains a `disp` value. It was ignored; enter a shared SD per visitor instead.
     </div>
@@ -224,6 +241,10 @@
             <div class="fg">
               <label id="ctrl-conversion-label" for="ctrl-c">Conversions</label>
               <input type="number" id="ctrl-c" value="250" min="0" class="input--key" oninput="recalc()">
+            </div>
+            <div class="fg count-only" hidden>
+              <label for="ctrl-sd">Visitor SD</label>
+              <input type="number" id="ctrl-sd" min="0" step="any" oninput="onManualSdInput(this)">
             </div>
             <div class="fg">
               <label class="metric-mean-label">Rate</label>
@@ -297,7 +318,7 @@
             </button>
           </div>
           <div class="chart-wrap" style="height:280px"><canvas id="cPowerVis"></canvas></div>
-          <div class="scen-chart-sub" style="margin-top:var(--space-3)">Based on your expected uplift assumption - larger real effect = fewer visitors needed</div>
+          <div class="scen-chart-sub" style="margin-top:var(--space-3)">Sample size uses the planning baseline and split. Each comparison must reach the target power.</div>
         </div>
         <div class="chart-box">
           <div class="chart-box-header">
@@ -329,7 +350,7 @@
 
       <div class="deep-empty" id="deepEmpty">
         <p><strong>Paste daily numbers to see how your test developed over time.</strong></p>
-        <p>One row per group and day - e.g. an Adobe Workspace table with <em>Experience → Day</em>, or a sheet with <code>Group · Date · Visitors · Conversions</code>. Totals rows are fine, they're used for the cards.</p>
+        <p>Paste one row per group and day, for example <em>Experience → Day</em> in Adobe Workspace. Include a separate full-period total per group for the main A/B results.</p>
         <button type="button" class="import-btn import-btn--primary" onclick="openImport()">Import daily data</button>
       </div>
 
@@ -346,22 +367,6 @@
             <div class="chart-wrap" style="height:280px"><canvas id="cDeepTraffic"></canvas></div>
             <div class="scen-chart-sub" style="margin-top:var(--space-3)">Visitors per day and group - spikes and gaps show up here first</div>
           </div>
-          <div class="chart-box">
-            <div class="chart-box-header">
-              <div class="chart-title-group"><div class="scen-chart-title">p-value over time <button type="button" class="help-btn" aria-label="About p-values over time" data-concept="pvalue" onclick="openConcept('pvalue')">?</button></div></div>
-              <label class="calc-toggle p-chart-scale-toggle" aria-label="P-value chart scale">
-                <input type="checkbox" role="switch" class="p-chart-scale" aria-label="Use logarithmic chart scale" onchange="onPChartScaleChange(this)">
-                <span class="calc-toggle-track"><span class="calc-toggle-thumb"></span></span>
-                <span class="calc-toggle-label"><span class="scale-linear">Linear</span><span class="scale-log">Logarithmic</span></span>
-              </label>
-              <button type="button" class="help-btn" aria-label="About chart scales" data-concept="chartScale" onclick="openConcept('chartScale')">?</button>
-              <button class="chart-copy-btn" onclick="copyChart('cDeepConf')" aria-label="Copy chart image" title="Copy chart">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
-              </button>
-            </div>
-            <div class="chart-wrap" style="height:280px"><canvas id="cDeepConf"></canvas></div>
-            <div class="scen-chart-sub" style="margin-top:var(--space-3)">Your real data, added up day by day. The line will cross the threshold by chance now and then - don't stop the test at the first crossing.</div>
-          </div>
           <div class="chart-box chart-box--wide">
             <div class="chart-box-header">
               <div class="chart-title-group"><div class="scen-chart-title">Uplift over time</div></div>
@@ -370,7 +375,7 @@
               </button>
             </div>
             <div class="chart-wrap" style="height:300px"><canvas id="cDeepUplift"></canvas></div>
-            <div class="scen-chart-sub" style="margin-top:var(--space-3)">Line = uplift so far, shaded = likely range. Dots = uplift within each week - a downward trend means the effect is wearing off.</div>
+            <div class="scen-chart-sub" style="margin-top:var(--space-3)">Lines show observed uplift by day. Weekly dots use counts per visitor-day.</div>
           </div>
         </div>
       </div>
@@ -381,7 +386,7 @@
       <div class="deep-head">
         <div class="chart-title-group">
           <div class="chart-box-title">Breakdowns</div>
-          <div class="scen-chart-sub">Patterns, not winners: slice data often enough and some slices look like big wins or losses by pure chance. Use this to spot patterns - e.g. weekends behave differently - not to crown a winner per slice.</div>
+          <div class="scen-chart-sub">Compare descriptive patterns across days. Counts are per visitor-day, so returning visitors can appear more than once.</div>
         </div>
         <div class="radio-pills" role="tablist" id="breakdownTabs">
           <label class="radio-pill"><input type="radio" name="sBreakdown" value="weekday" checked onchange="renderBreakdown()"><span>Weekday</span></label>
@@ -445,14 +450,20 @@
     </div>
     <div class="radio-pills sd-input-mode" role="radiogroup" aria-label="Data granularity">
       <label class="radio-pill"><input type="radio" name="sdInputMode" value="visitor" checked onchange="onSdTableInput()"><span>Individual visitors</span></label>
+      <label class="radio-pill"><input type="radio" name="sdInputMode" value="frequencies" onchange="onSdTableInput()"><span>Frequencies</span></label>
       <label class="radio-pill"><input type="radio" name="sdInputMode" value="daily" onchange="onSdTableInput()"><span>Daily averages</span></label>
     </div>
-    <div class="import-sub" id="sdVisitorHint">Paste one whole-number conversion count per visitor, including zeros, across all groups. The calculator checks the row count and sum against the test totals and estimates the sample SD.</div>
+    <div class="fg" id="sdGroupChoice">
+      <label for="sdGroup">Apply SD to</label>
+      <select id="sdGroup" onchange="onSdTableInput()"><option value="">All groups (shared SD)</option></select>
+    </div>
+    <div class="import-sub" id="sdVisitorHint">Paste one conversion count per sampled visitor, including zeros. An incomplete list can estimate SD when visitors were selected independently of their conversions.</div>
+    <div class="import-sub" id="sdFrequenciesHint" hidden>Paste conversion count and visitor frequency, including the zero bin. For all groups in one table, paste one frequency column per group, with Control first, then the variants in calculator order. Each bucket needs a single exact count.</div>
     <div class="import-sub" id="sdDailyHint" hidden>Paste one conversions-per-visitor average per completed day. Use a decimal point or comma. Each day counts equally. This SD measures variation between days. The A/B test requires visitor-level SD.</div>
     <textarea id="sdVisitorTable" class="import-text" spellcheck="false" aria-label="Values for standard deviation" aria-describedby="sdVisitorHint" placeholder="Conversions per visitor&#10;0&#10;1&#10;0&#10;2" oninput="onSdTableInput()"></textarea>
     <div class="import-status" id="sdTableStatus" role="status">Enter visitor-level values to check the table.</div>
     <div class="import-actions">
-      <button type="button" class="import-btn" id="sdClose" onclick="closeSdCalculator()">Cancel</button>
+      <button type="button" class="import-btn" id="sdClose" onclick="applyCalculatedSd(true)">Cancel</button>
       <button type="button" class="import-btn import-btn--primary" id="sdApply" onclick="applyCalculatedSd()" disabled>Use SD</button>
     </div>
   </form>

@@ -143,7 +143,7 @@ document.getElementById('calculator').addEventListener('load', async () => {
     }
     calculator.openConcept('metricMode');
     const metricHelp = doc.getElementById('sidebarBody').textContent;
-    assert(metricHelp.includes('Count per visitor') && metricHelp.includes('same entered SD for all groups') &&
+    assert(metricHelp.includes('Count per visitor') && metricHelp.includes('Welch’s t-test') &&
       !metricHelp.includes('Poisson'),
       'Metric help explains the shared SD and no-fallback requirement');
     calculator.openConcept('sdPerVisitor');
@@ -245,7 +245,7 @@ document.getElementById('calculator').addEventListener('load', async () => {
       !doc.getElementById('powerChartsRow').classList.contains('proj-hidden'), 'Projection planning reveals the power charts');
     const scaleSwitch = doc.getElementById('pChartScale');
     const scaleSwitches = [...doc.querySelectorAll('.p-chart-scale')];
-    assert(scaleSwitches.length === 3 && scaleSwitches.every(toggle =>
+    assert(scaleSwitches.length === 2 && scaleSwitches.every(toggle =>
       toggle.closest('.chart-box-header') && toggle.closest('.p-chart-scale-toggle').nextElementSibling.classList.contains('help-btn')),
       'Each p-value chart has its own scale switch and help');
     const chart = id => calculator.Chart.getChart(doc.getElementById(id));
@@ -266,10 +266,11 @@ document.getElementById('calculator').addEventListener('load', async () => {
     calculator.setDeepData(data, 'test');
     doc.getElementById('deepToggle').checked = true;
     calculator.toggleDeepDive(true, true);
-    assert(chart('cDeepConf').options.scales.y.type === 'logarithmic' &&
-      close(chart('cDeepConf').data.datasets[0].data[0], calculator.pFromZ(calculator.zTest(1000, 100, 1000, 150).z, 2)), 'Daily-history chart uses the same p-value metric and scale');
+    assert(!doc.getElementById('cDeepConf') && chart('cDeepTraffic') &&
+      close(chart('cDeepUplift').data.datasets[1].data[0], 50) && !doc.getElementById('breakdownTable').textContent.includes('p-value'),
+      'Daily visitor data shows observed patterns without treating visitor-days as independent observations');
     scaleSwitch.click();
-    assert(chart('cDeepConf').options.scales.y.type === 'linear' && chart('cConf').options.scales.y.type === 'linear' &&
+    assert(chart('cConf').options.scales.y.type === 'linear' &&
       scaleSwitches.every(toggle => !toggle.checked) && calculator.plotPValue(exampleP) === exampleP,
       'Switching back to linear restores unrounded p-values in all charts');
     calculator.setDeepData(null);
@@ -389,9 +390,13 @@ document.getElementById('calculator').addEventListener('load', async () => {
     const table = doc.getElementById('sdVisitorTable');
     table.value = 'Conversions per visitor\n0\n1';
     calculator.onSdTableInput();
-    assert(doc.getElementById('sdApply').disabled &&
-      doc.getElementById('sdTableStatus').textContent.includes('Table mismatch'),
-      'SD helper rejects a visitor table that does not match test totals');
+    assert(!doc.getElementById('sdApply').disabled &&
+      doc.getElementById('sdTableStatus').textContent.includes('Table mismatch') &&
+      doc.getElementById('sdApply').textContent === 'Use sample SD',
+      'SD helper offers an incomplete sample with a mismatch warning');
+    doc.getElementById('sdApply').click();
+    assert(!doc.getElementById('sdSampleAlert').hidden && calculator.buildStateParams().get('sdSampleN') === '2' &&
+      calculator.buildStateParams().get('vis') === '200', 'Applying a sample retains test totals and visibly records sample provenance');
     table.value = 'Conversions per visitor\n' +
       [...Array(70).fill('1'), ...Array(130).fill('2')].join('\n');
     calculator.onSdTableInput();
@@ -401,15 +406,33 @@ document.getElementById('calculator').addEventListener('load', async () => {
     calculator.applyCalculatedSd();
     assert(calculator.metricInputsValid() && Number(doc.getElementById('sdPerVisitor').value) > 0,
       'Calculated shared SD is applied to count mode');
-    const visitorSd = doc.getElementById('sdPerVisitor').value;
+    calculator.openSdCalculator();
     doc.querySelector('input[name="sdInputMode"][value="daily"]').click();
     table.value = 'Booking Step Completions per Unique Visitors\n1.3187199456408112\n1,152246837132333\n1.230447309338608';
     calculator.onSdTableInput();
     assert(doc.getElementById('sdTableStatus').textContent === 'Sample SD across 3 days: 0.0832873.' &&
-      doc.getElementById('sdApply').hidden && doc.getElementById('sdApply').disabled,
-      'Daily averages accept both decimal separators and calculate their sample SD without visitor totals');
-    calculator.applyCalculatedSd();
-    assert(doc.getElementById('sdPerVisitor').value === visitorSd, 'Daily SD cannot overwrite the visitor-level SD');
+      doc.getElementById('sdApply').hidden && doc.getElementById('sdClose').textContent === 'Close & use daily SD',
+      'Daily averages accept both decimal separators and offer to save their sample SD');
+    doc.getElementById('sdClose').click();
+    const dailySd = doc.getElementById('sdPerVisitor').value;
+    assert(!doc.getElementById('sdCalculatorDialog').open && close(Number(dailySd), 0.0832873) &&
+      doc.getElementById('sdValueLabel').textContent === 'SD across days' && !doc.getElementById('sdSourceHint').hidden &&
+      doc.getElementById('sdRequiredMessage').textContent.includes('SD across days: 0.0832873'),
+      'Closing after a valid daily calculation copies the value into the main SD field with its source');
+    assert(!calculator.metricInputsValid() && Number.isNaN(calculator.zTest(100, 150, 100, 180).z) &&
+      calculator.relativeInterval(100, 150, 100, 180) === null && calculator.powerFromN(100, 100, 1.5, 1.8, 0.05, 2) === null,
+      'A saved daily SD stays separate from visitor-level inference');
+    assert(calculator.buildStateParams().get('dailySd') === dailySd && !calculator.buildStateParams().has('sd'),
+      'Share links distinguish daily SD from visitor-level SD');
+    const dailySharedLoaded = new Promise(resolve => defaultsFrame.addEventListener('load', resolve, { once: true }));
+    defaultsFrame.src = calculator.location.href;
+    document.body.append(defaultsFrame);
+    await dailySharedLoaded;
+    assert(defaultsFrame.contentDocument.getElementById('sdPerVisitor').value === dailySd &&
+      defaultsFrame.contentDocument.getElementById('sdValueLabel').textContent === 'SD across days' &&
+      !defaultsFrame.contentWindow.metricInputsValid(), 'Reloading a daily SD preserves its label and statistical treatment');
+    defaultsFrame.remove();
+    calculator.openSdCalculator();
     table.value = '1,250\n1.750';
     calculator.onSdTableInput();
     assert(doc.getElementById('sdTableStatus').textContent === 'Sample SD across 2 days: 0.353553.',
@@ -418,6 +441,86 @@ document.getElementById('calculator').addEventListener('load', async () => {
     calculator.onSdTableInput();
     assert(doc.getElementById('sdTableStatus').textContent.includes('non-negative number'),
       'Daily mode rejects negative averages');
+    doc.getElementById('sdClose').click();
+    assert(doc.getElementById('sdPerVisitor').value === dailySd, 'Closing an invalid daily calculation preserves the previously saved SD');
+    const sdField = doc.getElementById('sdPerVisitor');
+    sdField.value = '2';
+    sdField.dispatchEvent(new calculator.Event('input', { bubbles: true }));
+    assert(calculator.metricInputsValid() && calculator.buildStateParams().get('sd') === '2' &&
+      !calculator.buildStateParams().has('dailySd') && doc.getElementById('sdSourceHint').hidden,
+      'Entering a visitor SD manually replaces the saved daily SD and restores A/B test results');
+
+    const lookup = id => doc.getElementById(id);
+    const testPeriod = 'Group,Unique Visitors,Conversions\nControl,1000,100\nVariant A,500,45\nVariant B,500,55';
+    calculator.openImport(testPeriod);
+    assert(lookup('importCtrlRow').selectedOptions[0].textContent === 'Control' && lookup('importPreview').querySelectorAll('tbody tr').length === 3,
+      'A real control whose counts equal the other rows combined survives import');
+    calculator.openImport('Group,Unique Visitors,Conversions per Unique Visitor\nControl,1000,1.23\nVariant A,1000,1.42');
+    assert(lookup('importApply').disabled && lookup('importStatus').textContent.includes('Rates and averages'),
+      'A selected per-visitor average cannot be rounded and imported as raw events');
+    const dated = 'Group,Date,Unique Visitors,Conversions\nControl,2026-10-19,1000,80\nVariant A,2026-10-19,1000,100\nControl,2026-10-20,1000,70\nVariant A,2026-10-20,1000,100';
+    calculator.openImport(dated);
+    calculator.applyImport();
+    assert(lookup('ctrl-n').value === '' && lookup('v0-n').value === '' && lookup('sTotalVis').value === '' &&
+      chart('cDeepTraffic'), 'Daily-only import leaves main test totals blank while rendering descriptive traffic');
+    calculator.openImport(dated + '\nControl,,1400,150\nVariant A,,1450,200');
+    calculator.applyImport();
+    assert(lookup('ctrl-n').value === '1400' && lookup('v0-n').value === '1450',
+      'Daily import uses explicit full-period totals rather than adding daily unique visitors');
+
+    calculator.openImport('Group,Unique Visitors,Conversions\nControl,250000,250000\nVariant A,2000,2184');
+    calculator.applyImport();
+    calculator.openSdCalculator();
+    doc.querySelector('input[name="sdInputMode"][value="frequencies"]').click();
+    table.value = 'Conversions per visitor\tControl\tVariant A\n0\t125000\t1832\n2\t125000\t0\n13\t0\t168';
+    calculator.onSdTableInput();
+    lookup('sdApply').click();
+    assert(close(Number(lookup('ctrl-sd').value), Math.sqrt(250000 / 249999)) &&
+      close(Number(lookup('v0-sd').value), 3.6069434457044447) && !calculator.buildStateParams().has('armSdN0'),
+      'A single frequency table supplies exact sample SDs for two groups without expanding 252,000 values');
+    const welchControlSd = Math.sqrt(50000 / 49999);
+    calculator.setSdValue(String(welchControlSd), 'visitor', 'ctrl');
+    const welch = calculator.observedTest(50000, 50000, 2000, 2184, 2, 'v0');
+    assert(welch.method === 'welch' && close(welch.p, 0.2548681561225752, 1e-10) &&
+      close(calculator.relativeInterval(50000, 50000, 2000, 2184, 0.05, 2, 'v0').lower, -0.06636788),
+      'Welch p-value and group-specific relative interval match independent reference calculations');
+    const welchParams = calculator.buildStateParams();
+    assert(welchParams.has('armSd0') && welchParams.has('armSd1'), 'Group SDs are carried in shared calculator URLs');
+
+    calculator.openImport('Group,Visitors,Conversions\nControl,1000,1\nVariant A,100,1');
+    calculator.applyImport();
+    calculator.setMetricMode('binary');
+    assert(lookup('result-v0').textContent.includes('Fisher exact') &&
+      !lookup('effect-v0').querySelector('.effect-axis') &&
+      close(calculator.observedTest(1000, 1, 100, 1, 2, 'v0').p, 0.17362891885184878, 1e-10),
+      'Sparse binary comparisons use Fisher’s exact p-value and withhold the asymptotic interval');
+    lookup('ctrl-n').value = '';
+    lookup('v0-n').value = '';
+    lookup('scBaseline').value = '5';
+    lookup('scSplit').value = '50 / 50';
+    lookup('scTraffic').value = '1000';
+    lookup('scUplift').value = '10';
+    calculator.onPlanningInput();
+    assert(lookup('planningStatus').textContent.includes(`${(62468).toLocaleString()} planned visitors`) &&
+      lookup('planningStatus').textContent.includes('63 days') && calculator.buildStateParams().get('planBase') === '5',
+      'Explicit planning assumptions produce a reference sample size and calendar estimate without observed data');
+    lookup('scSplit').value = '50 / 10 / 40';
+    calculator.addVariant();
+    calculator.onPlanningInput();
+    assert(lookup('planningStatus').textContent.includes(`${(223806).toLocaleString()} planned visitors`) &&
+      lookup('planningStatus').textContent.includes('224 days'),
+      'A three-arm plan sizes the least-powered comparison at the specified allocation and Bonferroni threshold');
+
+    calculator.openImport('Group,Visitors,Conversions\nControl,26000,39000\nVariant A,26000,41600');
+    calculator.applyImport();
+    calculator.openSdCalculator();
+    doc.querySelector('input[name="sdInputMode"][value="visitor"]').click();
+    table.value = '1\n'.repeat(25000) + '2\n'.repeat(25000);
+    calculator.onSdTableInput();
+    lookup('sdApply').click();
+    assert(calculator.buildStateParams().get('sdSampleN') === '50000' && lookup('sTotalVis').value === '52000' &&
+      !lookup('sdSampleAlert').hidden && close(Number(lookup('sdPerVisitor').value), Math.sqrt(12500 / 49999)),
+      'A 50,000-row sample can estimate the SD for a 52,000-visitor test without replacing the full-period counts');
     results.push('All checks passed.');
     document.documentElement.dataset.tests = 'passed';
   } catch (error) {
