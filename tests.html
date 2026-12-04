@@ -251,6 +251,40 @@ document.getElementById('calculator').addEventListener('load', async () => {
       'Each p-value chart has its own scale switch and help');
     const chart = id => calculator.Chart.getChart(doc.getElementById(id));
     assert(chart('cConf').options.scales.y.type === 'linear' && chart('cVis').options.scales.y.min === 0, 'p-value charts default to an unfloored linear scale');
+    const elapsedDays = doc.getElementById('scSince');
+    const originalElapsed = elapsedDays.value;
+    elapsedDays.value = '3';
+    elapsedDays.dispatchEvent(new calculator.Event('input'));
+    for (const id of ['cConf', 'cVis']) {
+      const projection = chart(id);
+      const now = projection.data.datasets.find(dataset => dataset.dayGuide === 'full');
+      assert(projection.scales.x.min === 1 && now.data[0].x === 3 && now.label.includes('day 3') &&
+        projection.data.datasets.filter(dataset => !dataset.alphaLine).every(dataset => dataset.data.every(point => point.x >= 3)),
+        `${id} starts its axis at day one and plots only measured and projected points from day three`);
+      const threshold = projection.data.datasets.find(dataset => dataset.alphaLine);
+      assert(threshold.label === 'α = 0.025' && close(threshold.data[0].y, 0.025) &&
+        projection.scales.y.getPixelForValue(0.025) > projection.scales.y.getPixelForValue(0.25),
+        `${id} labels the adjusted significance threshold and places smaller p-values lower on the axis`);
+    }
+    const scenarios = chart('cVis').data.datasets.filter(dataset => !dataset.alphaLine && !dataset.dayGuide);
+    assert(scenarios.length === 3 && scenarios[0].label.startsWith('Observed effect continues') &&
+      scenarios[1].label === 'Equal rates from now (0%)' && scenarios[2].label.startsWith('Planned effect from now') &&
+      scenarios.every(dataset => dataset.data[0].x === 3 && dataset.data[0].p === scenarios[0].data[0].p),
+      'Three clearly labeled assumptions share the measured starting point');
+    const powerChart = chart('cPowerTime');
+    const powerNow = powerChart.data.datasets.find(dataset => dataset.currentPower);
+    const powerTarget = powerChart.data.datasets.find(dataset => dataset.powerTarget && dataset.dayGuide === 'point');
+    const powerLine = powerChart.data.datasets.find(dataset => dataset.powerTarget && dataset.dayGuide !== 'point');
+    const targetTooltip = { dataset: powerTarget, raw: powerTarget.data[0] };
+    const lineTooltip = { dataset: powerLine, raw: powerLine.data[0] };
+    const { callbacks: powerCallbacks, filter: powerFilter } = powerChart.options.plugins.tooltip;
+    assert(powerNow.data[0].x === 3 && powerTarget.data[0].y === 80 &&
+      powerCallbacks.title([targetTooltip]) === `Day ${powerTarget.data[0].x.toLocaleString()}` &&
+      powerCallbacks.label(targetTooltip).includes('80% power target') && powerCallbacks.label(targetTooltip).includes('planned visitors') &&
+      powerFilter(lineTooltip, 0, [lineTooltip]) && !powerFilter(lineTooltip, 1, [targetTooltip, lineTooltip]),
+      'Power shows the current day and the green target tooltip identifies the day, power and planned visitors');
+    elapsedDays.value = originalElapsed;
+    elapsedDays.dispatchEvent(new calculator.Event('input'));
     assert(doc.getElementById('scenStatRow').querySelectorAll('.scen-stat').length === 4 &&
       !doc.getElementById('scenStatRow').textContent.includes('Control Conversion rate') &&
       !doc.getElementById('scenStatRow').textContent.includes('Observed uplift'), 'Projection summary omits repeated rate, uplift and scenario legend');

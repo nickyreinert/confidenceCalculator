@@ -272,7 +272,7 @@
         <div class="chart-box">
           <div class="chart-box-header">
             <div class="chart-title-group">
-              <div class="chart-box-title" title="One conditional forecast: current conversion rates and traffic continue at the observed pace. The vertical marker is the estimated day the p-value falls below alpha and becomes significant. This is not a stopping rule.">Projected p-value <button type="button" class="help-btn" aria-label="About projected p-values" data-concept="pvalue" onclick="openConcept('pvalue')">?</button></div>
+              <div class="chart-box-title">Projected p-value <button type="button" class="help-btn" aria-label="About projected p-values" data-concept="pvalue" onclick="openConcept('pvalue')">?</button></div>
             </div>
             <label class="calc-toggle p-chart-scale-toggle" aria-label="P-value chart scale">
               <input type="checkbox" role="switch" id="pChartScale" name="projectedScale" class="p-chart-scale" aria-controls="cConf" aria-label="Use logarithmic scale for projected p-value" onchange="onPChartScaleChange(this)">
@@ -285,6 +285,7 @@
             </button>
           </div>
           <div class="chart-wrap" style="height:280px"><canvas id="cConf"></canvas></div>
+          <div class="scen-chart-sub" style="margin-top:var(--space-3)">The line starts at the measured p-value. The green marker estimates when the observed effect would take p below α.</div>
         </div>
         <div class="chart-box">
           <div class="chart-box-header">
@@ -302,7 +303,7 @@
             </button>
           </div>
           <div class="chart-wrap" style="height:280px"><canvas id="cVis"></canvas></div>
-          <div class="scen-chart-sub" style="margin-top:var(--space-3)">Same measured starting point and traffic; different assumed effect on future conversions.</div>
+          <div class="scen-chart-sub" style="margin-top:var(--space-3)">All scenarios keep the data collected so far. The lines show what happens if future rates become equal, the observed effect continues, or the planned effect takes over.</div>
         </div>
       </div>
 
@@ -330,7 +331,7 @@
             </button>
           </div>
           <div class="chart-wrap" style="height:280px"><canvas id="cPowerTime"></canvas></div>
-          <div class="scen-chart-sub" style="margin-top:var(--space-3)">Assuming your expected uplift is correct - how likely the test is to detect it after each time unit</div>
+          <div class="scen-chart-sub" style="margin-top:var(--space-3)">Estimated chance of detecting the planned effect in repeated tests. Hover over the green marker for the target day and planned visitor count.</div>
         </div>
       </div>
     </section>

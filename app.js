@@ -430,10 +430,18 @@ function pValueDatasets(datasets, logarithmic) {
 
 function pValueAxis(logarithmic) {
   return {
-    type: logarithmic ? 'logarithmic' : 'linear', reverse: true,
-    title: { display: true, text: `p-value (${logarithmic ? 'log' : 'linear'} scale)`, font: { size: 11 } },
+    type: logarithmic ? 'logarithmic' : 'linear',
+    title: { display: true, text: 'p-value', font: { size: 11 } },
     min: logarithmic ? 0.000001 : 0, max: 1,
-    ticks: { font: { size: 10 }, callback: value => Number(value).toFixed(6).replace(/\.?0+$/, '') || '0' },
+    ticks: {
+      font: { size: 11 },
+      ...(logarithmic ? {} : { stepSize: 0.25 }),
+      callback: value => {
+        const exponent = Math.log10(value);
+        if (logarithmic && Math.abs(exponent - Math.round(exponent)) > 1e-8) return null;
+        return Number(value).toFixed(6).replace(/\.?0+$/, '') || '0';
+      },
+    },
   };
 }
 
@@ -718,6 +726,93 @@ function onPlanningInput() {
   if (!_restoring) history.replaceState(null, '', '?' + buildStateParams().toString());
 }
 
+const PROJECTION_COLORS = { observed: '#4f78d6', planned: '#7c3aed', equal: '#68788e', now: '#b9862f', target: '#197b59' };
+
+const projectionGuides = {
+  id: 'projection-guides',
+  beforeDatasetsDraw(chart) {
+    const { ctx, chartArea, scales } = chart;
+    if (!chartArea?.width || !chartArea.height) return;
+    ctx.save();
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([4, 4]);
+    chart.data.datasets.forEach((dataset, index) => {
+      if (!dataset.dayGuide || !chart.isDatasetVisible(index)) return;
+      const { x, y } = dataset.data[0];
+      const dayX = scales.x.getPixelForValue(x);
+      const anchorY = dataset.dayGuide === 'point' ? scales.y.getPixelForValue(y) : chartArea.top;
+      ctx.strokeStyle = dataset.borderColor;
+      ctx.beginPath();
+      ctx.moveTo(dayX, anchorY);
+      ctx.lineTo(dayX, chartArea.bottom);
+      ctx.stroke();
+    });
+    ctx.restore();
+  },
+  afterDatasetsDraw(chart) {
+    const threshold = chart.data.datasets.find(dataset => dataset.alphaLine);
+    const { ctx, chartArea, scales } = chart;
+    if (!threshold || !chartArea?.width || !chartArea.height) return;
+    const y = scales.y.getPixelForValue(threshold.data[0].y);
+    const height = 18;
+    const top = Math.max(chartArea.top, Math.min(y - height - 3, chartArea.bottom - height));
+    ctx.save();
+    ctx.font = '600 11px "IBM Plex Mono", monospace';
+    const width = Math.ceil(ctx.measureText(threshold.label).width) + 10;
+    const left = chartArea.right - width - 5;
+    ctx.fillStyle = threshold.borderColor;
+    ctx.fillRect(left, top, width, height);
+    ctx.fillStyle = '#fff';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(threshold.label, left + 5, top + height / 2);
+    ctx.restore();
+  },
+};
+
+function projectionDayAxis(end) {
+  return {
+    type: 'linear', min: 1, max: end,
+    title: { display: true, text: 'Day since test start', font: { size: 11 } },
+    ticks: { maxTicksLimit: 12, precision: 0, font: { size: 11 }, callback: value => value.toLocaleString() },
+  };
+}
+
+function projectionMarker(label, day, value, color, current = false) {
+  return {
+    label, data: [{ x: day, y: value }], borderColor: color, backgroundColor: color,
+    dayGuide: current ? 'full' : 'point', pointStyle: current ? 'rectRot' : 'circle',
+    pointRadius: 5, pointHitRadius: 8, showLine: false, order: 0,
+  };
+}
+
+function createPValueChart(chartId, end, datasets) {
+  const logarithmic = pChartIsLogarithmic(chartId);
+  return new Chart(document.getElementById(chartId), {
+    type: 'line',
+    data: { datasets: pValueDatasets(datasets, logarithmic) },
+    plugins: [projectionGuides],
+    options: {
+      responsive: true, maintainAspectRatio: false, parsing: false,
+      plugins: {
+        legend: {
+          position: 'top',
+          labels: {
+            usePointStyle: true, boxWidth: 13, padding: 10, font: { size: 11 },
+            filter: (item, data) => !data.datasets[item.datasetIndex].alphaLine,
+          },
+        },
+        tooltip: {
+          callbacks: {
+            title: items => items.length ? `Day ${items[0].raw.x.toLocaleString()}` : '',
+            label: ({ dataset, raw }) => raw.p === null ? null : `${dataset.label}: ${pValueText(raw.p)}`,
+          },
+        },
+      },
+      scales: { x: projectionDayAxis(end), y: pValueAxis(logarithmic) },
+    },
+  });
+}
+
 function renderCharts() {
   updateRail();
   if (!chartsDirty) return;
@@ -730,7 +825,6 @@ function renderCharts() {
   const tails         = parseInt(document.querySelector('input[name="sType"]:checked')?.value || '2');
   const familyConf    = parseFloat(document.querySelector('input[name="sConf"]:checked')?.value || '0.95');
   const alpha         = (1 - familyConf) / Math.max(1, variants.length);
-  const targetConf    = 1 - alpha;
   const count = isCountMode();
 
   const readCount = id => {
@@ -810,8 +904,8 @@ function renderCharts() {
     ? `${rawTraffic ? 'Planned' : 'Full-period average'} · ${Math.round(traffic).toLocaleString()} visitors / day`
     : 'Enter expected new visitors per day';
   const evidenceAt = (u, uplift = observedUplift) => {
-    if (!forecast) return null;
-    if (u <= since) return forecast.p;
+    if (!forecast || u < since) return null;
+    if (u === since) return forecast.p;
     if (!(controlRate > 0) || !(f1 > 0) || !(f2 > 0)) return null;
     return projectedPValue(ctrlN, ctrlC, forecast.n, forecast.c, f1, f2, u - since, uplift, tails, forecast.vr.id);
   };
@@ -830,9 +924,10 @@ function renderCharts() {
   const crossUnit = crossExact ? Math.max(1, Math.ceil(crossExact)) : null;
 
   const horizon = Math.max(since * 4, 100);
-  const end = horizon;
-  const units = [since, ...unitGrid(end).filter(day => day > since)];
-  const pText = formatPValue;
+  const futureCrossing = crossUnit > since && crossUnit <= horizon;
+  const units = [...new Set([since, ...unitGrid(horizon).filter(day => day > since), ...(futureCrossing ? [crossUnit] : [])])]
+    .sort((a, b) => a - b);
+  const alphaText = alpha.toFixed(8).replace(/0+$/, '').replace(/\.$/, '');
   const direction = observedUplift < 0 ? 'decrease' : 'increase';
   const crossingText = crossing => crossing === null || crossing > horizon ? `Not within ${horizon - since} more days`
     : crossing <= since ? `Significant ${direction}` : `Day ${Math.ceil(crossing)} (+${Math.ceil(crossing) - since} days)`;
@@ -847,168 +942,49 @@ function renderCharts() {
       <span class="scen-stat-val">${basisTxt}</span>
     </div>
     <div class="scen-stat">
-      <span class="scen-stat-label">${forecast ? `${forecast.vr.label} · day ${since}` : 'Observed result'} ${pValueHelp()}</span>
-      <span class="scen-stat-val">${forecast ? `${pValueText(forecast.p)} · alpha ${pText(alpha)}` : 'Enter full-period counts'}</span>
+      <span class="scen-stat-label">${forecast ? `${forecast.vr.label} · now on day ${since}` : 'Observed result'} ${pValueHelp()}</span>
+      <span class="scen-stat-val">${forecast ? `${pValueText(forecast.p)} · α = ${alphaText}` : 'Enter full-period counts'}</span>
     </div>
     <div class="scen-stat">
       <span class="scen-stat-label">Planned ${fmt(power * 100, 0)}% power</span>
       <span class="scen-stat-val">${sampleDisplay}</span>
     </div>
     <div class="scen-stat">
-      <span class="scen-stat-label">Same pace · significant ${direction}</span>
+      <span class="scen-stat-label">Projected significance at the observed effect</span>
       <span class="scen-stat-val" title="Conditional extrapolation for the comparison with the largest current p-value. Use a prespecified stopping rule.">${forecast ? crossingText(crossExact) : 'Unavailable'}</span>
     </div>`;
 
-  // ── Future effect scenarios ───────────────────────────────────────────────
+  // Every scenario starts with the observed p-value and changes only future rates.
+  const effectText = uplift => `${uplift > 0 ? '+' : ''}${fmt(uplift * 100, 1)}%`;
   const scenarioEffects = [
-    { label: 'No future effect (0%)', uplift: 0, color: '#7c8798', dash: [3, 3] },
-    { label: `Observed pace (${fmt(observedUplift*100,3)}%)`, uplift: observedUplift, color: '#4f78d6', dash: [] },
-    { label: `Planned effect (${fmt(upliftRaw,1)}%)`, uplift: expectedUplift, color: '#4e9e7e', dash: [6, 3] },
-    { label: `2× planned (${fmt(expectedUplift*200,1)}%)`, uplift: expectedUplift * 2, color: '#c79a4f', dash: [2, 3] },
-  ].filter((scenario, index, scenarios) => scenarios.findIndex(item => Math.abs(item.uplift - scenario.uplift) < 0.0000001) === index);
-  const endVis = horizon;
-  const visUnits = units;
-  const scenarioLogarithmic = pChartIsLogarithmic('cVis');
-  const projectedLogarithmic = pChartIsLogarithmic('cConf');
-
-  const scenarioDatasets = scenarioEffects.map((scenario, index) => {
-    return {
-      label: scenario.label,
-      data: visUnits.map(day => ({ x: day, y: evidenceAt(day, scenario.uplift) })),
-      borderColor: scenario.color,
-      backgroundColor: 'transparent',
-      tension: 0, pointRadius: 0,
-      borderWidth: scenario.uplift === observedUplift ? 2.5 : 1.5,
-      borderDash: scenario.dash,
-      fill: false, order: 10 + index,
-    };
-  });
-
-  if (cVis) cVis.destroy();
-  cVis = new Chart(document.getElementById('cVis'), {
-    type: 'line',
-    data: {
-      datasets: pValueDatasets([
-        {
-          label: `Significance level (alpha) = ${pText(1-targetConf)}`,
-          data: visUnits.map(u => ({ x: u, y: 1 - targetConf })),
-          borderColor: '#4e9e7e', borderWidth: 1.5, borderDash: [6, 4],
-          pointRadius: 0, fill: false, order: 99,
-        },
-        ...scenarioDatasets,
-        { label: `Now · day ${since}`, data: [{ x: since, y: evidenceAt(since) }],
-          backgroundColor: '#c79a4f', borderColor: '#c79a4f', pointRadius: 6, showLine: false, order: 1 },
-      ], scenarioLogarithmic)
+    { label: `Observed effect continues (${effectText(observedUplift)})`, uplift: observedUplift, color: PROJECTION_COLORS.observed, dash: [] },
+    { label: 'Equal rates from now (0%)', uplift: 0, color: PROJECTION_COLORS.equal, dash: [2, 4] },
+    {
+      label: Number.isFinite(expectedUplift) ? `Planned effect from now (${effectText(expectedUplift)})` : 'Planned effect unavailable',
+      uplift: expectedUplift, color: PROJECTION_COLORS.planned, dash: [8, 4],
     },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      parsing: false,
-      plugins: {
-        legend: {
-          position: 'top',
-          labels: {
-            boxWidth: 10, padding: 8, font: { size: 10 },
-            filter: item => !item.text.startsWith('_'),
-          }
-        },
-        tooltip: {
-          callbacks: {
-            title: items => (items.length ? `Day ${Math.round(items[0].parsed.x).toLocaleString()}` : ''),
-            label: c => {
-              if (c.dataset.label.startsWith('_')) return null;
-              return c.raw.p === null ? null : `${c.dataset.label}: ${pValueText(c.raw.p)}`;
-            },
-          },
-          filter: item => !item.dataset.label.startsWith('_'),
-        }
-      },
-      scales: {
-        x: {
-          type: 'linear',
-          title: { display: true, text: 'Day since test start', font: { size: 11 } },
-          ticks: { maxTicksLimit: 12, font: { size: 10 } },
-          min: since, max: endVis,
-        },
-        y: pValueAxis(scenarioLogarithmic)
-      }
-    }
-  });
-
-  const confCrossDataset = crossUnit && crossUnit <= horizon ? [{
-    label: `Target day ${crossUnit}`,
-    data: [{ x: crossUnit, y: 1 }, { x: crossUnit, y: 1 - targetConf }],
-    borderColor: 'rgba(78,158,126,0.7)',
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderDash: [3, 3],
-    pointRadius: [0, 5],
-    pointBackgroundColor: '#4e9e7e',
-    pointBorderColor: 'transparent',
-    showLine: true, fill: false, tension: 0, order: 5,
-  }] : [];
+  ];
+  const scenarioDatasets = scenarioEffects.map(({ label, uplift, color, dash }, index) => ({
+    label, data: units.map(day => ({ x: day, y: evidenceAt(day, uplift) })),
+    borderColor: color, backgroundColor: color, pointStyle: 'line',
+    tension: 0, pointRadius: 0, pointHitRadius: 6, borderWidth: index === 0 ? 2.5 : 2,
+    borderDash: dash, fill: false, order: 10 - index,
+  }));
+  const threshold = {
+    label: `α = ${alphaText}`, alphaLine: true,
+    data: [{ x: 1, y: alpha }, { x: horizon, y: alpha }],
+    borderColor: PROJECTION_COLORS.target, borderWidth: 2, borderDash: [8, 4],
+    pointRadius: 0, fill: false, order: 5,
+  };
+  const nowText = `Now · day ${since.toLocaleString()}`;
+  const measuredNow = projectionMarker(nowText, since, evidenceAt(since), PROJECTION_COLORS.now, true);
+  const crossing = futureCrossing
+    ? [projectionMarker(`Projected significance · day ${crossUnit.toLocaleString()}`, crossUnit, evidenceAt(crossUnit), PROJECTION_COLORS.target)] : [];
 
   if (cConf) cConf.destroy();
-  cConf = new Chart(document.getElementById('cConf'), {
-    type: 'line',
-    data: {
-      datasets: pValueDatasets([
-        {
-          label: `Same observed pace (${fmt(observedUplift*100,3)}%)`,
-          data: units.map(u => ({ x: u, y: evidenceAt(u) })),
-          borderColor: '#4f78d6',
-          backgroundColor: 'rgba(79,120,214,0.08)',
-          fill: false, tension: 0, pointRadius: 0, borderWidth: 2, order: 10,
-        },
-        {
-          label: `Significance level (alpha) = ${pText(1-targetConf)}`,
-          data: units.map(u => ({ x: u, y: 1 - targetConf })),
-          borderColor: '#4e9e7e', borderWidth: 2, borderDash: [6, 4],
-          pointRadius: 0, fill: false, order: 20,
-        },
-        {
-          label: `Now · day ${since}`,
-          data: [{ x: since, y: evidenceAt(since) }],
-          borderColor: 'rgba(199,154,79,0.8)',
-          backgroundColor: '#c79a4f',
-          pointRadius: 6, pointHoverRadius: 8,
-          showLine: false, fill: false, order: 4,
-        },
-        ...confCrossDataset,
-      ], projectedLogarithmic)
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      parsing: false,
-      plugins: {
-        legend: {
-          position: 'top',
-          labels: {
-            boxWidth: 10, padding: 8, font: { size: 10 },
-            filter: item => !item.text.startsWith('_'),
-          }
-        },
-        tooltip: {
-          callbacks: {
-            title: items => (items.length ? `Day ${Math.round(items[0].parsed.x).toLocaleString()}` : ''),
-            label: c => {
-              if (c.dataset.label.startsWith('_')) return null;
-              return c.raw.p === null ? null : `${c.dataset.label}: ${pValueText(c.raw.p)}`;
-            },
-          },
-          filter: item => !item.dataset.label.startsWith('_'),
-        }
-      },
-      scales: {
-        x: {
-          type: 'linear',
-          title: { display: true, text: 'Day since test start', font: { size: 11 } },
-          ticks: { maxTicksLimit: 12, font: { size: 10 } },
-          min: since, max: end,
-        },
-        y: pValueAxis(projectedLogarithmic)
-      }
-    }
-  });
+  cConf = createPValueChart('cConf', horizon, [scenarioDatasets[0], threshold, measuredNow, ...crossing]);
+  if (cVis) cVis.destroy();
+  cVis = createPValueChart('cVis', horizon, [threshold, ...scenarioDatasets, measuredNow]);
 
   // ── Power planning charts ──────────────────────────────────────────────
   const powerLevels = [0.70, 0.75, 0.80, 0.85, 0.90, 0.95];
@@ -1060,51 +1036,42 @@ function renderCharts() {
 
   const reach95 = usableTraffic && visitorsByPower.at(-1) ? visitorsByPower.at(-1) / traffic : 0;
   const endP = Math.max(10, Math.ceil(Math.max(since, reach95, reqUnit ?? 0) * 1.2));
-  const powerCurve = requiredTotal && usableTraffic ? unitGrid(endP).map(day => ({ x: day, y: plannedPower(day * traffic) })) : [];
-
-  const powerCrossDataset = reqUnit ? [{
-    label: '_power_cross',
-    data: [{ x: reqUnit, y: 0 }, { x: reqUnit, y: power * 100 }],
-    borderColor: 'rgba(78,158,126,0.7)',
-    backgroundColor: 'transparent',
-    borderWidth: 1.5,
-    borderDash: [3, 3],
-    pointRadius: [0, 5],
-    pointBackgroundColor: '#4e9e7e',
-    pointBorderColor: 'transparent',
-    showLine: true, fill: false, tension: 0, order: 5,
+  const powerDays = [...new Set([...unitGrid(endP), since, ...(reqUnit ? [reqUnit] : [])])].sort((a, b) => a - b);
+  const powerCurve = requiredTotal && usableTraffic ? powerDays.map(day => ({ x: day, y: plannedPower(day * traffic) })) : [];
+  const targetPowerText = `${fmt(power * 100, 0)}% power target`;
+  const targetMarkers = reqUnit ? [{
+    ...projectionMarker(`${targetPowerText} · day ${reqUnit.toLocaleString()}`, reqUnit, power * 100, PROJECTION_COLORS.target),
+    powerTarget: true,
   }] : [];
 
   if (cPowerTime) cPowerTime.destroy();
   cPowerTime = new Chart(document.getElementById('cPowerTime'), {
     type: 'line',
+    plugins: [projectionGuides],
     data: {
       datasets: [{
-        label: 'Power',
+        label: 'Planned power',
         data: powerCurve,
-        borderColor: '#7c3aed',
+        borderColor: PROJECTION_COLORS.planned,
         backgroundColor: 'rgba(124,58,237,0.1)',
         fill: 'origin',
-        tension: 0.3,
+        tension: 0,
         pointRadius: 0,
+        pointHitRadius: 8,
+        pointStyle: 'line',
         borderWidth: 2,
         order: 10,
       }, {
-        label: `Target ${fmt(power * 100, 0)}%`,
-        data: [{ x: 1, y: power * 100 }, { x: endP, y: power * 100 }],
-        borderColor: '#4e9e7e', borderWidth: 1.5, borderDash: [6, 4],
-        pointRadius: 0, fill: false, order: 20,
+        label: targetPowerText,
+        powerTarget: true,
+        data: powerDays.map(day => ({ x: day, y: power * 100 })),
+        borderColor: PROJECTION_COLORS.target, pointStyle: 'line',
+        borderWidth: 1.5, borderDash: [6, 4],
+        pointRadius: 0, pointHitRadius: 6, pointHoverRadius: 0, fill: false, order: 20,
       }, {
-        label: `Elapsed days (${since})`,
-        data: [{ x: since, y: 0 }, { x: since, y: 100 }],
-        borderColor: '#c79a4f',
-        backgroundColor: '#c79a4f',
-        borderWidth: 2,
-        borderDash: [6, 4],
-        pointRadius: 0,
-        fill: false,
-        order: 4,
-      }, ...powerCrossDataset]
+        ...projectionMarker(nowText, since, currentPower, PROJECTION_COLORS.now, true),
+        currentPower: true,
+      }, ...targetMarkers]
     },
     options: {
       responsive: true, maintainAspectRatio: false,
@@ -1113,27 +1080,36 @@ function renderCharts() {
       plugins: {
         legend: {
           position: 'top',
-          labels: { boxWidth: 12, padding: 14, font: { size: 11 }, filter: item => !item.text.startsWith('_') }
+          labels: { usePointStyle: true, boxWidth: 13, padding: 10, font: { size: 11 },
+            filter: (item, data) => data.datasets[item.datasetIndex].dayGuide !== 'point' }
         },
         tooltip: {
-          filter: item => item.datasetIndex === 0,
+          filter: (item, _index, items) => {
+            if (!item.dataset.powerTarget || item.dataset.dayGuide === 'point') return true;
+            return !items.some(candidate => candidate.dataset.powerTarget && candidate.dataset.dayGuide === 'point');
+          },
           callbacks: {
-            title: items => (items.length ? `Day ${Math.round(items[0].parsed.x).toLocaleString()}` : ''),
-            label: c => `${fmt(c.parsed.y, 1)}% power`
-          }
-        }
+            title: items => {
+              const item = items[0];
+              if (!item) return '';
+              const day = item.dataset.powerTarget && reqUnit ? reqUnit : item.raw.x;
+              return `Day ${day.toLocaleString()}`;
+            },
+            label: ({ dataset, raw }) => {
+              if (dataset.powerTarget) {
+                return reqUnit ? `${targetPowerText} · ${requiredTotal.toLocaleString()} planned visitors` : targetPowerText;
+              }
+              return `${dataset.currentPower ? 'Power at current group sizes' : 'Planned power'}: ${fmt(raw.y, 1)}%`;
+            },
+          },
+        },
       },
       scales: {
-        x: {
-          type: 'linear',
-          min: 1, max: endP,
-          title: { display: true, text: 'Planned days since launch', font: { size: 11 } },
-          ticks: { maxTicksLimit: 12, font: { size: 10 }, precision: 0, callback: v => Math.round(v).toLocaleString() }
-        },
+        x: projectionDayAxis(endP),
         y: {
           min: 0, max: 100,
           title: { display: true, text: 'Power (%)', font: { size: 11 } },
-          ticks: { font: { size: 10 }, stepSize: 20, callback: v => `${v}%` }
+          ticks: { font: { size: 11 }, stepSize: 20, callback: value => `${value}%` },
         }
       }
     }

@@ -59,6 +59,7 @@ const CONCEPTS = {
       <p>In other words: if the null hypothesis were true, how surprising would a difference this large be?</p>
       <p><strong>p = 0.04</strong> means: if there were truly no difference, random sampling would produce a gap this large only 4% of the time.</p>
       <p>The significance level is the threshold; the p-value is the result. The p-value must be below your significance level before you reject the null hypothesis.</p>
+      <p>The projected p-value follows one scenario starting with the data collected so far. The crossing estimates when p would fall below α if the observed difference and assumed traffic continue. Decide in advance when to evaluate the test.</p>
       <h4>Different names, different jobs</h4>
       <ul>
         <li><strong>p-value:</strong> the result calculated from visitors, conversions and test direction. Changing target power or confidence level does not change it.</li>
@@ -130,6 +131,7 @@ const CONCEPTS = {
     tooltip: 'IF a real effect of the SPECIFIED SIZE exists, how often would comparable tests detect it? Power is not the probability the observed result is correct.',
     deep: `
       <p>IF a real effect of the SPECIFIED SIZE exists, 80 out of 100 comparable experiments would detect it as statistically significant at 80% power.</p>
+      <p>The power target can fall later than the projected p-value crossing. The crossing follows one path using the observed effect. The power calculation asks how many visitors you need to detect the planned effect reliably across repeated tests.</p>
       <p>Choose a separate, relevant effect size for planning. Power calculated from today's observed uplift is not independent evidence that the result is correct. The calculator never automatically copies observed uplift into this assumption.</p>
       <p>Power concerns false negatives conditional on an assumed effect. Significance level α concerns false positives when the true effect is zero. Neither is the probability that today's decision is right.</p>
       <p>Count-mode power uses visitor SDs. Set the planning baseline and split for the target design. Enter expected new visitors per day to estimate duration.</p>

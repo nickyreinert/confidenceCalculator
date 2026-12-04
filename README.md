@@ -36,6 +36,8 @@ Use the fictional [sample data](demo-data.csv) to try an A/B test:
 
 Each p-value chart has its own **Linear / Logarithmic** switch. Shared links retain both selections.
 
+Both p-value charts start their timeline at day 1 and start the projection at the current measured day. The scenario chart varies only the future effect. The p-value crossing follows the observed effect under the traffic assumptions. The power target estimates when the planned design can detect its assumed effect at the selected probability.
+
 ![Charts showing confidence over time and traffic sensitivity](assets/projections.jpg)
 
 ## Deep dive
