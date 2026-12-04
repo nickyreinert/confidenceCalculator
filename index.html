@@ -275,7 +275,7 @@
               <div class="chart-box-title" title="One conditional forecast: current conversion rates and traffic continue at the observed pace. The vertical marker is the estimated day the p-value falls below alpha and becomes significant. This is not a stopping rule.">Projected p-value <button type="button" class="help-btn" aria-label="About projected p-values" data-concept="pvalue" onclick="openConcept('pvalue')">?</button></div>
             </div>
             <label class="calc-toggle p-chart-scale-toggle" aria-label="P-value chart scale">
-              <input type="checkbox" role="switch" id="pChartScale" class="p-chart-scale" aria-label="Use logarithmic chart scale" onchange="onPChartScaleChange(this)">
+              <input type="checkbox" role="switch" id="pChartScale" name="projectedScale" class="p-chart-scale" aria-controls="cConf" aria-label="Use logarithmic scale for projected p-value" onchange="onPChartScaleChange(this)">
               <span class="calc-toggle-track"><span class="calc-toggle-thumb"></span></span>
               <span class="calc-toggle-label"><span class="scale-linear">Linear</span><span class="scale-log">Logarithmic</span></span>
             </label>
@@ -292,7 +292,7 @@
               <div class="scen-chart-title" title="All lines start at the actual current visitor and conversion counts. Only the assumed future variant effect changes; traffic stays at the current pace.">p-value by effect scenario <button type="button" class="help-btn" aria-label="About p-value scenarios" data-concept="pvalue" onclick="openConcept('pvalue')">?</button></div>
             </div>
             <label class="calc-toggle p-chart-scale-toggle" aria-label="P-value chart scale">
-              <input type="checkbox" role="switch" class="p-chart-scale" aria-label="Use logarithmic chart scale" onchange="onPChartScaleChange(this)">
+              <input type="checkbox" role="switch" id="pScenarioScale" name="scenarioScale" class="p-chart-scale" aria-controls="cVis" aria-label="Use logarithmic scale for p-value by effect scenario" onchange="onPChartScaleChange(this)">
               <span class="calc-toggle-track"><span class="calc-toggle-thumb"></span></span>
               <span class="calc-toggle-label"><span class="scale-linear">Linear</span><span class="scale-log">Logarithmic</span></span>
             </label>

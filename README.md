@@ -34,6 +34,8 @@ Use the fictional [sample data](demo-data.csv) to try an A/B test:
 
 ## Projections
 
+Each p-value chart has its own **Linear / Logarithmic** switch. Shared links retain both selections.
+
 ![Charts showing confidence over time and traffic sensitivity](assets/projections.jpg)
 
 ## Deep dive

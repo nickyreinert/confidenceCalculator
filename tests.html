@@ -244,6 +244,7 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(!doc.getElementById('secProjection').classList.contains('proj-hidden') &&
       !doc.getElementById('powerChartsRow').classList.contains('proj-hidden'), 'Projection planning reveals the power charts');
     const scaleSwitch = doc.getElementById('pChartScale');
+    const scenarioSwitch = doc.getElementById('pScenarioScale');
     const scaleSwitches = [...doc.querySelectorAll('.p-chart-scale')];
     assert(scaleSwitches.length === 2 && scaleSwitches.every(toggle =>
       toggle.closest('.chart-box-header') && toggle.closest('.p-chart-scale-toggle').nextElementSibling.classList.contains('help-btn')),
@@ -253,11 +254,32 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(doc.getElementById('scenStatRow').querySelectorAll('.scen-stat').length === 4 &&
       !doc.getElementById('scenStatRow').textContent.includes('Control Conversion rate') &&
       !doc.getElementById('scenStatRow').textContent.includes('Observed uplift'), 'Projection summary omits repeated rate, uplift and scenario legend');
+    const conversions = ['v0-c', 'v1-c'].map(id => doc.getElementById(id));
+    const originalConversions = conversions.map(input => input.value);
+    conversions.forEach(input => { input.value = '400'; });
+    calculator.recalc();
+    const projectedChart = chart('cConf');
+    const scenarioChart = chart('cVis');
+    const projectedPoint = projectedChart.data.datasets[0].data[0];
+    const scenarioPoint = scenarioChart.data.datasets[1].data[0];
+    const rawP = projectedPoint.y;
+    scenarioChart.setDatasetVisibility(0, false);
     scaleSwitch.click();
-    assert(chart('cConf').options.scales.y.type === 'logarithmic' && chart('cVis').options.scales.y.min === 0.000001 &&
-      scaleSwitches.every(toggle => toggle.checked) &&
-      calculator.buildStateParams().get('scale') === 'logarithmic', 'Scale switches stay synchronized and update projection charts and share URL');
-    assert(calculator.plotPValue(exampleP) === 0.000001 && !chart('cConf').options.scales.y.ticks.callback(0.000001).includes('e-'), 'Log floor is plotting-only and axis ticks use decimals');
+    assert(projectedChart.scales.y.type === 'logarithmic' && scenarioChart.scales.y.type === 'linear' && !scenarioSwitch.checked &&
+      chart('cVis') === scenarioChart && !scenarioChart.isDatasetVisible(0) &&
+      calculator.buildStateParams().get('projectedScale') === 'logarithmic' && calculator.buildStateParams().get('scenarioScale') === 'linear',
+      'The projected scale switch updates only its chart and saves both preferences');
+    assert(rawP < 0.000001 && projectedPoint.y === 0.000001 && scenarioPoint.y === rawP &&
+      !projectedChart.options.scales.y.ticks.callback(0.000001).includes('e-') &&
+      projectedChart.options.plugins.tooltip.callbacks.label({ dataset: projectedChart.data.datasets[0], raw: projectedPoint }).includes('< 0.000001'),
+      'Logarithmic plotting floors small values on that chart while its tooltip uses the original p-value');
+    scenarioSwitch.click();
+    scaleSwitch.click();
+    assert(!scaleSwitch.checked && scenarioSwitch.checked && projectedChart.scales.y.type === 'linear' &&
+      scenarioChart.scales.y.type === 'logarithmic' && projectedPoint.y === rawP && scenarioPoint.y === 0.000001,
+      'The scenario switch is independent and switching to linear restores the original plotted value');
+    conversions.forEach((input, i) => { input.value = originalConversions[i]; });
+    calculator.recalc();
     const data = { dates: ['2026-10-14', '2026-10-15'], groups: [
       { label: 'Control', n: [1000, 1000], c: [100, 100] },
       { label: 'Variant A', n: [1000, 1000], c: [150, 150] },
@@ -269,10 +291,9 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(!doc.getElementById('cDeepConf') && chart('cDeepTraffic') &&
       close(chart('cDeepUplift').data.datasets[1].data[0], 50) && !doc.getElementById('breakdownTable').textContent.includes('p-value'),
       'Daily visitor data shows observed patterns without treating visitor-days as independent observations');
-    scaleSwitch.click();
-    assert(chart('cConf').options.scales.y.type === 'linear' &&
-      scaleSwitches.every(toggle => !toggle.checked) && calculator.plotPValue(exampleP) === exampleP,
-      'Switching back to linear restores unrounded p-values in all charts');
+    assert(chart('cConf').scales.y.type === 'linear' && chart('cVis').scales.y.type === 'logarithmic',
+      'Re-rendering from test inputs or Deep Dive preserves the chart-specific scales');
+    scenarioSwitch.click();
     calculator.setDeepData(null);
     calculator.toggleProjection(false, true);
     assert(!doc.getElementById('projectionMetrics').classList.contains('proj-hidden'), 'Projection metrics remain available with deep dive alone');
@@ -346,8 +367,9 @@ document.getElementById('calculator').addEventListener('load', async () => {
       !shared.getElementById('legacyDispAlert').hidden &&
       !defaultsFrame.contentWindow.buildStateParams().has('disp') &&
       [...shared.querySelectorAll('.p-chart-scale')].every(toggle => toggle.checked),
-      'Shared links restore the shared SD and ignore legacy dispersion fields with a visible notice');
+      'Legacy shared links restore the common chart scale and shared SD');
     const original = defaultsFrame.contentWindow;
+    shared.getElementById('pChartScale').click();
     original.addVariant();
     original.removeVariant('v0');
     shared.getElementById('ctrl-c').value = '';
@@ -376,6 +398,8 @@ document.getElementById('calculator').addEventListener('load', async () => {
       duplicated.getElementById('scSinceDate').value === '' &&
       defaultsFrame.contentWindow.buildStateParams().toString() === originalParams,
       'Duplicate restores the test name, settings, variant identity, zero split and blank inputs');
+    assert(!duplicated.getElementById('pChartScale').checked && duplicated.getElementById('pScenarioScale').checked,
+      'Reloading a duplicate URL restores different chart scales');
     defaultsFrame.remove();
     doc.getElementById('sdPerVisitor').value = '';
     calculator.openImport('Group,Visitors,Conversions\nControl,100,150\nVariant,100,180');

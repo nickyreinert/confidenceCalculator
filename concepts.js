@@ -158,8 +158,8 @@ const CONCEPTS = {
   },
   chartScale: {
     label: 'Chart scale',
-    tooltip: 'Linear uses equal steps; logarithmic spreads out small p-values. The scale changes the view, not the result.',
-    deep: `<p><strong>Linear</strong> uses equal numerical steps. <strong>Logarithmic</strong> spreads out small p-values, making differences near zero easier to see. Lower p-values mean stronger evidence against no effect, not a smaller uplift.</p><p>The switch changes all p-value charts together, but does not change any calculation or significance decision. On the logarithmic scale, values below 0.000001 sit at the chart floor; tooltips still identify them as below that display limit.</p>`,
+    tooltip: 'Choose a scale for this chart. Linear uses equal steps. Logarithmic spreads out small p-values.',
+    deep: `<p><strong>Linear</strong> uses equal numerical steps. <strong>Logarithmic</strong> spreads out small p-values, making differences near zero easier to see.</p><p>Each p-value chart has its own scale switch. Both scales plot the same p-values. On a logarithmic chart, values below 0.000001 sit at the chart floor, and tooltips label them as below the display limit.</p>`,
   },
   testName: {
     label: 'Test name and conversion description',

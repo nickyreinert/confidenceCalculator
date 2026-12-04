@@ -413,18 +413,24 @@ function pValueHelp() {
   return `<button type="button" class="help-btn" aria-label="About the p-value and significance" data-tooltip="${CONCEPTS.pvalue.tooltip}" onclick="openConcept('pvalue')">?</button>`;
 }
 
-function pChartScale() {
-  return document.querySelector('.p-chart-scale').checked ? 'logarithmic' : 'linear';
+function pChartIsLogarithmic(chartId) {
+  return document.querySelector(`.p-chart-scale[aria-controls="${chartId}"]`).checked;
 }
 
-function plotPValue(p) {
-  return p === null ? null : pChartScale() === 'logarithmic' ? Math.max(0.000001, p) : p;
+function plotPValue(p, logarithmic) {
+  return p === null || !logarithmic ? p : Math.max(0.000001, p);
 }
 
-function pValueAxis() {
-  const logarithmic = pChartScale() === 'logarithmic';
+function pValueDatasets(datasets, logarithmic) {
+  return datasets.map(dataset => ({
+    ...dataset,
+    data: dataset.data.map(({ x, y: p }) => ({ x, y: plotPValue(p, logarithmic), p })),
+  }));
+}
+
+function pValueAxis(logarithmic) {
   return {
-    type: pChartScale(), reverse: true,
+    type: logarithmic ? 'logarithmic' : 'linear', reverse: true,
     title: { display: true, text: `p-value (${logarithmic ? 'log' : 'linear'} scale)`, font: { size: 11 } },
     min: logarithmic ? 0.000001 : 0, max: 1,
     ticks: { font: { size: 10 }, callback: value => Number(value).toFixed(6).replace(/\.?0+$/, '') || '0' },
@@ -432,12 +438,14 @@ function pValueAxis() {
 }
 
 function onPChartScaleChange(source) {
-  document.querySelectorAll('.p-chart-scale').forEach(toggle => {
-    toggle.checked = source.checked;
-  });
-  chartsDirty = true;
-  renderCharts();
-  renderDeepDive();
+  const chart = Chart.getChart(source.getAttribute('aria-controls'));
+  if (chart) {
+    chart.options.scales.y = pValueAxis(source.checked);
+    chart.data.datasets.forEach(dataset => {
+      dataset.data.forEach(point => { point.y = plotPValue(point.p, source.checked); });
+    });
+    chart.update('none');
+  }
   if (!_restoring) history.replaceState(null, '', '?' + buildStateParams().toString());
 }
 
@@ -824,7 +832,6 @@ function renderCharts() {
   const horizon = Math.max(since * 4, 100);
   const end = horizon;
   const units = [since, ...unitGrid(end).filter(day => day > since)];
-  const plotP = plotPValue;
   const pText = formatPValue;
   const direction = observedUplift < 0 ? 'decrease' : 'increase';
   const crossingText = crossing => crossing === null || crossing > horizon ? `Not within ${horizon - since} more days`
@@ -861,11 +868,13 @@ function renderCharts() {
   ].filter((scenario, index, scenarios) => scenarios.findIndex(item => Math.abs(item.uplift - scenario.uplift) < 0.0000001) === index);
   const endVis = horizon;
   const visUnits = units;
+  const scenarioLogarithmic = pChartIsLogarithmic('cVis');
+  const projectedLogarithmic = pChartIsLogarithmic('cConf');
 
   const scenarioDatasets = scenarioEffects.map((scenario, index) => {
     return {
       label: scenario.label,
-      data: visUnits.map(day => plotP(evidenceAt(day, scenario.uplift))),
+      data: visUnits.map(day => ({ x: day, y: evidenceAt(day, scenario.uplift) })),
       borderColor: scenario.color,
       backgroundColor: 'transparent',
       tension: 0, pointRadius: 0,
@@ -879,17 +888,17 @@ function renderCharts() {
   cVis = new Chart(document.getElementById('cVis'), {
     type: 'line',
     data: {
-      datasets: [
+      datasets: pValueDatasets([
         {
           label: `Significance level (alpha) = ${pText(1-targetConf)}`,
           data: visUnits.map(u => ({ x: u, y: 1 - targetConf })),
           borderColor: '#4e9e7e', borderWidth: 1.5, borderDash: [6, 4],
           pointRadius: 0, fill: false, order: 99,
         },
-        ...scenarioDatasets.map(ds => ({ ...ds, data: ds.data.map((y, i) => ({ x: visUnits[i], y })) })),
-        { label: `Now · day ${since}`, data: [{ x: since, y: plotP(evidenceAt(since)) }],
+        ...scenarioDatasets,
+        { label: `Now · day ${since}`, data: [{ x: since, y: evidenceAt(since) }],
           backgroundColor: '#c79a4f', borderColor: '#c79a4f', pointRadius: 6, showLine: false, order: 1 },
-      ]
+      ], scenarioLogarithmic)
     },
     options: {
       responsive: true, maintainAspectRatio: false,
@@ -907,10 +916,7 @@ function renderCharts() {
             title: items => (items.length ? `Day ${Math.round(items[0].parsed.x).toLocaleString()}` : ''),
             label: c => {
               if (c.dataset.label.startsWith('_')) return null;
-              if (c.parsed.y === null) return null;
-              const p = c.datasetIndex === 0 ? 1 - targetConf :
-                evidenceAt(c.parsed.x, scenarioEffects[c.datasetIndex - 1]?.uplift ?? observedUplift);
-              return `${c.dataset.label}: ${pValueText(p)}`;
+              return c.raw.p === null ? null : `${c.dataset.label}: ${pValueText(c.raw.p)}`;
             },
           },
           filter: item => !item.dataset.label.startsWith('_'),
@@ -923,7 +929,7 @@ function renderCharts() {
           ticks: { maxTicksLimit: 12, font: { size: 10 } },
           min: since, max: endVis,
         },
-        y: pValueAxis()
+        y: pValueAxis(scenarioLogarithmic)
       }
     }
   });
@@ -945,10 +951,10 @@ function renderCharts() {
   cConf = new Chart(document.getElementById('cConf'), {
     type: 'line',
     data: {
-      datasets: [
+      datasets: pValueDatasets([
         {
           label: `Same observed pace (${fmt(observedUplift*100,3)}%)`,
-          data: units.map(u => ({ x: u, y: plotP(evidenceAt(u)) })),
+          data: units.map(u => ({ x: u, y: evidenceAt(u) })),
           borderColor: '#4f78d6',
           backgroundColor: 'rgba(79,120,214,0.08)',
           fill: false, tension: 0, pointRadius: 0, borderWidth: 2, order: 10,
@@ -961,14 +967,14 @@ function renderCharts() {
         },
         {
           label: `Now · day ${since}`,
-          data: [{ x: since, y: plotP(evidenceAt(since)) }],
+          data: [{ x: since, y: evidenceAt(since) }],
           borderColor: 'rgba(199,154,79,0.8)',
           backgroundColor: '#c79a4f',
           pointRadius: 6, pointHoverRadius: 8,
           showLine: false, fill: false, order: 4,
         },
         ...confCrossDataset,
-      ]
+      ], projectedLogarithmic)
     },
     options: {
       responsive: true, maintainAspectRatio: false,
@@ -986,7 +992,7 @@ function renderCharts() {
             title: items => (items.length ? `Day ${Math.round(items[0].parsed.x).toLocaleString()}` : ''),
             label: c => {
               if (c.dataset.label.startsWith('_')) return null;
-              return c.parsed.y !== null ? `${c.dataset.label}: ${pValueText(c.datasetIndex === 1 || c.datasetIndex === 3 ? c.parsed.y : evidenceAt(c.parsed.x))}` : null;
+              return c.raw.p === null ? null : `${c.dataset.label}: ${pValueText(c.raw.p)}`;
             },
           },
           filter: item => !item.dataset.label.startsWith('_'),
@@ -999,7 +1005,7 @@ function renderCharts() {
           ticks: { maxTicksLimit: 12, font: { size: 10 } },
           min: since, max: end,
         },
-        y: pValueAxis()
+        y: pValueAxis(projectedLogarithmic)
       }
     }
   });
@@ -1228,7 +1234,9 @@ function buildStateParams() {
     p.set(`armSd${i}`, field.value);
     if (field.dataset.sampleSize) p.set(`armSdN${i}`, field.dataset.sampleSize);
   });
-  p.set('scale', pChartScale());
+  document.querySelectorAll('.p-chart-scale').forEach(toggle => {
+    p.set(toggle.name, toggle.checked ? 'logarithmic' : 'linear');
+  });
   p.set('vis',   document.getElementById('sTotalVis').value);
   p.set('conf',  document.querySelector('input[name="sConf"]:checked')?.value || '0.95');
   p.set('pwr',   document.querySelector('input[name="sPower"]:checked')?.value || '0.80');
@@ -1300,7 +1308,7 @@ function restoreFromParams() {
   const p = new URLSearchParams(location.search);
   document.getElementById('testName').value = p.get('name') || '';
   document.querySelectorAll('.p-chart-scale').forEach(toggle => {
-    toggle.checked = p.get('scale') === 'logarithmic';
+    toggle.checked = (p.get(toggle.name) ?? p.get('scale')) === 'logarithmic';
   });
   _restoring = true;
   document.querySelector(`input[name="sMetric"][value="${p.get('metric') === 'count' ? 'count' : 'binary'}"]`).checked = true;
