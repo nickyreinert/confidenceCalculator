@@ -916,6 +916,8 @@ header p {
   overflow:hidden;
 }
 .test-name{margin-bottom:var(--space-4)}
+.test-name-row{display:flex;align-items:center;gap:var(--space-2)}
+.test-name-row input{flex:1;min-width:0}
 .scen-stat-items{display:contents}
 .p-chart-scale-toggle{position:relative;padding:0;gap:var(--space-2)}
 .p-chart-scale-toggle .calc-toggle-label{color:var(--text-strong);min-width:10ch}
@@ -1120,4 +1122,6 @@ header p {
 .import-btn--primary{background:var(--accent);color:#fff}
 .import-btn--primary:hover{color:#fff}
 .import-btn:disabled{opacity:.45;cursor:not-allowed;box-shadow:none}
+.import-btn.duplicate-test-btn{display:inline-grid;place-items:center;flex:0 0 40px;height:40px;padding:0;border-radius:var(--radius-md)}
+.sd-input-mode input:focus-visible + span{outline:2px solid var(--accent);outline-offset:3px}
 @media(max-width:640px){.import-map{grid-template-columns:1fr}}

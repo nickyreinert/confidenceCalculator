@@ -81,7 +81,12 @@
     <div class="gs-header">
       <div class="fg test-name">
         <label for="testName">Test name <button type="button" class="help-btn" aria-label="About test names and conversion descriptions" data-concept="testName" onclick="openConcept('testName')">?</button></label>
-        <input type="text" id="testName" placeholder="e.g. Checkout unicorn" oninput="updateTestName()">
+        <div class="test-name-row">
+          <input type="text" id="testName" placeholder="e.g. Checkout unicorn" oninput="updateTestName()">
+          <button type="button" class="import-btn duplicate-test-btn" onclick="duplicateTest()" aria-label="Duplicate test in a new tab" title="Duplicate test in a new tab">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 4H6a2 2 0 0 0-2 2v10"/></svg>
+          </button>
+        </div>
       </div>
       <div class="fg traffic-total">
         <label>Overall Visitors</label>
@@ -124,7 +129,7 @@
       <div class="fg count-only" id="sharedSdControl" hidden>
         <label for="sdPerVisitor">SD per visitor <button type="button" class="help-btn" data-concept="sdPerVisitor" onclick="openConcept('sdPerVisitor')">?</button></label>
         <input type="number" id="sdPerVisitor" min="0" step="any" oninput="recalc()">
-        <button type="button" class="import-btn" onclick="openSdCalculator()">Calculate from visitor table</button>
+        <button type="button" class="import-btn" onclick="openSdCalculator()">Calculate SD</button>
       </div>
       <!-- Projection inputs -->
       <div id="projectionSidebarLabel" class="sidebar-section-label proj-hidden">Projection</div>
@@ -433,15 +438,21 @@
   <form method="dialog" class="import-inner" onsubmit="return false">
     <div class="import-head">
       <div>
-        <div class="import-title" id="sdCalculatorTitle">Calculate SD per visitor</div>
-        <div class="import-sub">Paste one non-negative whole-number value for every visitor in the test, not separate lists by group. The calculator checks that the row count matches total visitors and the values sum to total conversions. The resulting sample SD is an estimate.</div>
+        <div class="import-title" id="sdCalculatorTitle">Calculate standard deviation</div>
+        <div class="import-sub">For the A/B test, use individual visitor values. With daily averages, you can measure how the metric varies from day to day.</div>
       </div>
       <button type="button" class="btn-remove import-close" onclick="closeSdCalculator()" aria-label="Close">✕</button>
     </div>
-    <textarea id="sdVisitorTable" class="import-text" spellcheck="false" placeholder="Conversions per visitor&#10;0&#10;1&#10;0&#10;2" oninput="onSdTableInput()"></textarea>
+    <div class="radio-pills sd-input-mode" role="radiogroup" aria-label="Data granularity">
+      <label class="radio-pill"><input type="radio" name="sdInputMode" value="visitor" checked onchange="onSdTableInput()"><span>Individual visitors</span></label>
+      <label class="radio-pill"><input type="radio" name="sdInputMode" value="daily" onchange="onSdTableInput()"><span>Daily averages</span></label>
+    </div>
+    <div class="import-sub" id="sdVisitorHint">Paste one whole-number conversion count per visitor, including zeros, across all groups. The calculator checks the row count and sum against the test totals and estimates the sample SD.</div>
+    <div class="import-sub" id="sdDailyHint" hidden>Paste one conversions-per-visitor average per completed day. Use a decimal point or comma. Each day counts equally. This SD measures variation between days. The A/B test requires visitor-level SD.</div>
+    <textarea id="sdVisitorTable" class="import-text" spellcheck="false" aria-label="Values for standard deviation" aria-describedby="sdVisitorHint" placeholder="Conversions per visitor&#10;0&#10;1&#10;0&#10;2" oninput="onSdTableInput()"></textarea>
     <div class="import-status" id="sdTableStatus" role="status">Enter visitor-level values to check the table.</div>
     <div class="import-actions">
-      <button type="button" class="import-btn" onclick="closeSdCalculator()">Cancel</button>
+      <button type="button" class="import-btn" id="sdClose" onclick="closeSdCalculator()">Cancel</button>
       <button type="button" class="import-btn import-btn--primary" id="sdApply" onclick="applyCalculatedSd()" disabled>Use SD</button>
     </div>
   </form>

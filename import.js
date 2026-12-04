@@ -53,11 +53,15 @@ function splitDelimitedLine(line, delim) {
   return out.map(c => c.trim());
 }
 
-function splitTable(text) {
-  const lines = String(text || '')
+function tableLines(text) {
+  return String(text || '')
     .replace(/\r\n?/g, '\n')
     .split('\n')
     .filter(l => l.trim() !== '' && !l.trim().startsWith('#')); // Workspace CSVs start with "#" comment lines
+}
+
+function splitTable(text) {
+  const lines = tableLines(text);
   if (!lines.length) return [];
   const count = ch => lines.filter(l => l.includes(ch)).length;
   const delim = count('\t') ? '\t' : count(';') >= count(',') && count(';') ? ';' : ',';
@@ -258,58 +262,64 @@ function closeSdCalculator() {
 }
 
 function onSdTableInput() {
+  const daily = document.querySelector('input[name="sdInputMode"]:checked').value === 'daily';
+  const table = document.getElementById('sdVisitorTable');
   const status = document.getElementById('sdTableStatus');
   const apply = document.getElementById('sdApply');
-  const rows = splitTable(document.getElementById('sdVisitorTable').value);
+  document.getElementById('sdVisitorHint').hidden = daily;
+  document.getElementById('sdDailyHint').hidden = !daily;
+  document.getElementById('sdClose').textContent = daily ? 'Close' : 'Cancel';
+  table.setAttribute('aria-describedby', daily ? 'sdDailyHint' : 'sdVisitorHint');
+  table.placeholder = daily ? 'Conversions per visitor by day\n1.3187\n1.1522\n1.2304' : 'Conversions per visitor\n0\n1\n0\n2';
+  apply.hidden = daily;
+  apply.disabled = true;
+  delete apply.dataset.sd;
+
   const fail = message => {
     status.className = 'import-status import-status--err';
     status.textContent = message;
-    apply.disabled = true;
-    delete apply.dataset.sd;
   };
+  // In a single column of averages, an unquoted comma is a decimal separator.
+  const rows = daily ? tableLines(table.value).map(line => splitDelimitedLine(line, '\t')) : splitTable(table.value);
+  const unit = daily ? 'day' : 'visitor';
   if (!rows.length) {
     status.className = 'import-status';
-    status.textContent = 'Enter visitor-level values to check the table.';
-    apply.disabled = true;
-    delete apply.dataset.sd;
+    status.textContent = daily ? 'Enter daily averages to calculate their sample SD.' : 'Enter visitor-level values to check the table.';
     return;
   }
   if (rows.some(row => row.filter(cell => cell !== '').length !== 1)) {
-    fail('Use a single column with one value per visitor.');
+    fail(`Use a single column with one value per ${unit}.`);
     return;
   }
   const cells = rows.map(row => row.find(cell => cell !== '') ?? '');
-  if (cells.length && !parseNumberCell(cells[0])) {
-    if (!/visitor|conversion|event|value|count/i.test(cells[0])) {
-      fail('Use numeric visitor values; an optional first-row header should identify the values.');
-      return;
-    }
-    cells.shift();
-  }
-  if (!cells.length) {
-    fail('No visitor values found.');
-    return;
-  }
+  if (/^[a-z]/i.test(cells[0]) && /visitor|conversion|event|value|count|average|daily|rate/i.test(cells[0])) cells.shift();
   const values = [];
   for (const cell of cells) {
-    const parsed = parseNumberCell(cell);
-    if (!parsed || parsed.isPct || !Number.isSafeInteger(parsed.value) || parsed.value < 0) {
-      fail('Every visitor value must be a non-negative whole number.');
+    const parsed = daily
+      ? (/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)(?:e[+-]?\d+)?$/i.test(cell) ? { value: Number(cell.replace(',', '.')) } : null)
+      : parseNumberCell(cell);
+    const valid = daily ? Number.isFinite(parsed?.value) : Number.isSafeInteger(parsed?.value);
+    if (!valid || parsed.isPct || parsed.value < 0) {
+      fail(daily ? 'Every daily average must be a non-negative number, such as 1.25 or 1,25.' : 'Every visitor value must be a non-negative whole number.');
       return;
     }
     values.push(parsed.value);
   }
 
-  const ids = allGroupIds();
-  const expectedVisitors = ids.reduce((sum, id) => sum + Number(document.getElementById(id + '-n').value), 0);
-  const expectedConversions = ids.reduce((sum, id) => sum + Number(document.getElementById(id + '-c').value), 0);
-  const sum = values.reduce((total, value) => total + value, 0);
-  if (values.length !== expectedVisitors || sum !== expectedConversions) {
-    fail(`Table mismatch: found ${values.length.toLocaleString()} visitors and ${sum.toLocaleString()} conversions; expected ${expectedVisitors.toLocaleString()} visitors and ${expectedConversions.toLocaleString()} conversions.`);
-    return;
+  let visitorTotals;
+  if (!daily) {
+    const ids = allGroupIds();
+    const expectedVisitors = ids.reduce((sum, id) => sum + Number(document.getElementById(id + '-n').value), 0);
+    const expectedConversions = ids.reduce((sum, id) => sum + Number(document.getElementById(id + '-c').value), 0);
+    const sum = values.reduce((total, value) => total + value, 0);
+    visitorTotals = `${values.length.toLocaleString()} visitors, ${sum.toLocaleString()} conversions`;
+    if (values.length !== expectedVisitors || sum !== expectedConversions) {
+      fail(`Table mismatch: found ${visitorTotals}; expected ${expectedVisitors.toLocaleString()} visitors and ${expectedConversions.toLocaleString()} conversions.`);
+      return;
+    }
   }
   if (values.length < 2) {
-    fail('At least two visitor values are needed to estimate a sample SD.');
+    fail(`At least two ${daily ? 'daily averages' : 'visitor values'} are needed to estimate a sample SD.`);
     return;
   }
 
@@ -320,10 +330,18 @@ function onSdTableInput() {
     squaredDifferences += delta * (value - mean);
   });
   const sd = Math.sqrt(squaredDifferences / (values.length - 1));
+  if (!Number.isFinite(sd)) {
+    fail('These values are too large to calculate a sample SD.');
+    return;
+  }
   status.className = 'import-status import-status--ok';
-  status.textContent = `✓ Consistent: ${values.length.toLocaleString()} visitors, ${sum.toLocaleString()} conversions. Sample SD per visitor: ${sd.toPrecision(6)}.`;
-  apply.disabled = false;
-  apply.dataset.sd = String(sd);
+  if (daily) {
+    status.textContent = `Sample SD across ${values.length.toLocaleString()} days: ${sd.toPrecision(6)}.`;
+  } else {
+    status.textContent = `✓ Consistent: ${visitorTotals}. Sample SD per visitor: ${sd.toPrecision(6)}.`;
+    apply.disabled = false;
+    apply.dataset.sd = String(sd);
+  }
 }
 
 function applyCalculatedSd() {

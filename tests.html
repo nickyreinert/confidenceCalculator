@@ -100,6 +100,7 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(doc.getElementById('result-v0').textContent.includes('Conversions > Visitors') &&
       doc.querySelector('input[name="sMetric"][value="binary"]').checked,
       'Binary mode rejects conversions above visitors without switching models');
+    doc.getElementById('sdPerVisitor').value = '';
     calculator.setMetricMode('count');
     assert(doc.getElementById('result-v0').textContent.includes('SD per visitor required') &&
       !doc.getElementById('sdRequiredAlert').hidden,
@@ -123,6 +124,16 @@ document.getElementById('calculator').addEventListener('load', async () => {
       'Sticky header replaces the section subnavigation');
     assert(newTab.target === '_blank' && new URL(newTab.href).search === '',
       'New-tab button opens a clean calculator URL');
+    if (!doc.getElementById('conceptSidebar')) {
+      await new Promise(resolve => {
+        const observer = new calculator.MutationObserver(() => {
+          if (!doc.getElementById('conceptSidebar')) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(doc.body, { childList: true });
+      });
+    }
     for (const id of ['confidence', 'interval', 'pvalue', 'nullhypothesis', 'althypothesis', 'zscore', 'uplift', 'power', 'bonferroni', 'chartScale']) {
       calculator.openConcept(id);
       const firstExplanation = doc.querySelector('#sidebarBody > p').textContent;
@@ -288,6 +299,12 @@ document.getElementById('calculator').addEventListener('load', async () => {
       doc.getElementById('sidebarBody').textContent.includes('Conv.: Completed orders'),
       'Test-name help explains conversion descriptions');
     calculator.closeSidebar();
+    const testNameHelp = doc.querySelector('[data-concept="testName"]');
+    testNameHelp.dispatchEvent(new calculator.MouseEvent('mouseover', { bubbles: true }));
+    assert(doc.querySelector('.tip').textContent.includes('pipe symbol (|)') &&
+      doc.querySelector('.tip').textContent.includes('Checkout test | Completed orders'),
+      'Test-name tooltip explains the pipe syntax with an example');
+    testNameHelp.dispatchEvent(new calculator.MouseEvent('mouseout', { bubbles: true }));
     doc.getElementById('testName').value = '   ';
     calculator.updateTestName();
     assert(calculator.document.title === 'Confidence Calculator - A/B Test Calculator' &&
@@ -329,6 +346,35 @@ document.getElementById('calculator').addEventListener('load', async () => {
       !defaultsFrame.contentWindow.buildStateParams().has('disp') &&
       [...shared.querySelectorAll('.p-chart-scale')].every(toggle => toggle.checked),
       'Shared links restore the shared SD and ignore legacy dispersion fields with a visible notice');
+    const original = defaultsFrame.contentWindow;
+    original.addVariant();
+    original.removeVariant('v0');
+    shared.getElementById('ctrl-c').value = '';
+    shared.getElementById('v1-n').value = '0';
+    original.onVisitorsChange('v1');
+    original.clearSinceDate();
+    const duplicateData = { dates: data.dates, groups: data.groups.slice(0, 2) };
+    const encoded = await original.encodeDeepData(duplicateData);
+    original.setDeepData(duplicateData, encoded);
+    const originalParams = original.buildStateParams().toString();
+    let duplicateUrl;
+    let duplicateTarget;
+    const originalOpen = original.open;
+    original.open = (url, target) => { duplicateUrl = url; duplicateTarget = target; };
+    shared.querySelector('.duplicate-test-btn').click();
+    original.open = originalOpen;
+    assert(duplicateTarget === '_blank' && new URL(duplicateUrl).searchParams.toString() === originalParams,
+      'Duplicate button opens a new tab with the current settings and daily data');
+    const duplicateLoaded = new Promise(resolve => defaultsFrame.addEventListener('load', resolve, { once: true }));
+    defaultsFrame.src = duplicateUrl;
+    await duplicateLoaded;
+    const duplicated = defaultsFrame.contentDocument;
+    assert(duplicated.getElementById('ctrl-c').value === '' &&
+      duplicated.getElementById('v1-n').value === '0' &&
+      duplicated.getElementById('v1-dist-val').textContent === '0%' &&
+      duplicated.getElementById('scSinceDate').value === '' &&
+      defaultsFrame.contentWindow.buildStateParams().toString() === originalParams,
+      'Duplicate restores the test name, settings, variant identity, zero split and blank inputs');
     defaultsFrame.remove();
     doc.getElementById('sdPerVisitor').value = '';
     calculator.openImport('Group,Visitors,Conversions\nControl,100,150\nVariant,100,180');
@@ -355,6 +401,23 @@ document.getElementById('calculator').addEventListener('load', async () => {
     calculator.applyCalculatedSd();
     assert(calculator.metricInputsValid() && Number(doc.getElementById('sdPerVisitor').value) > 0,
       'Calculated shared SD is applied to count mode');
+    const visitorSd = doc.getElementById('sdPerVisitor').value;
+    doc.querySelector('input[name="sdInputMode"][value="daily"]').click();
+    table.value = 'Booking Step Completions per Unique Visitors\n1.3187199456408112\n1,152246837132333\n1.230447309338608';
+    calculator.onSdTableInput();
+    assert(doc.getElementById('sdTableStatus').textContent === 'Sample SD across 3 days: 0.0832873.' &&
+      doc.getElementById('sdApply').hidden && doc.getElementById('sdApply').disabled,
+      'Daily averages accept both decimal separators and calculate their sample SD without visitor totals');
+    calculator.applyCalculatedSd();
+    assert(doc.getElementById('sdPerVisitor').value === visitorSd, 'Daily SD cannot overwrite the visitor-level SD');
+    table.value = '1,250\n1.750';
+    calculator.onSdTableInput();
+    assert(doc.getElementById('sdTableStatus').textContent === 'Sample SD across 2 days: 0.353553.',
+      'Three decimal places are treated as decimals in daily averages');
+    table.value = '1.2\n-1.3';
+    calculator.onSdTableInput();
+    assert(doc.getElementById('sdTableStatus').textContent.includes('non-negative number'),
+      'Daily mode rejects negative averages');
     results.push('All checks passed.');
     document.documentElement.dataset.tests = 'passed';
   } catch (error) {

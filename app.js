@@ -157,6 +157,7 @@ function snapDist(raw) {
 }
 
 function setKnobDisplay(id, pct) {
+  if (!Number.isFinite(pct)) pct = 50;
   const knob = document.getElementById(id + '-dist');
   const label = document.getElementById(id + '-dist-val');
   if (knob) knob.value = pct;
@@ -231,7 +232,7 @@ function onTotalVisChange() {
 
 function addVariant() {
   if (variants.length >= 5) { alert('Maximum 5 variants supported.'); return; }
-  const letter = String.fromCharCode(65 + nextIdx);
+  const letter = nextIdx < 26 ? String.fromCharCode(65 + nextIdx) : nextIdx + 1;
   const id = 'v' + nextIdx;
   const color = COLORS[variants.length];
   variants.push({ id, label:`Variant ${letter}`, color });
@@ -1143,12 +1144,11 @@ function buildStateParams() {
   p.set('conf',  document.querySelector('input[name="sConf"]:checked')?.value || '0.95');
   p.set('pwr',   document.querySelector('input[name="sPower"]:checked')?.value || '0.80');
   p.set('type',  document.querySelector('input[name="sType"]:checked')?.value || '2');
-  p.set('cd',    document.getElementById('ctrl-dist').value);
+  p.set('cd',    parseInt(document.getElementById('ctrl-dist-val').textContent));
   p.set('cn',    document.getElementById('ctrl-n').value);
   p.set('cc',    document.getElementById('ctrl-c').value);
   p.set('since', document.getElementById('scSince').value);
-  const start = document.getElementById('scSinceDate').value;
-  if (start) p.set('start', start);
+  p.set('start', document.getElementById('scSinceDate').value);
   p.set('scupl', document.getElementById('scUplift').value);
   p.set('theme', document.documentElement.getAttribute('data-theme') || 'light');
   p.set('calc',  document.getElementById('calcToggle')?.dataset.state || 'off');
@@ -1158,7 +1158,8 @@ function buildStateParams() {
   p.set('rw',    deepWindowRaw());
   p.set('nv',    variants.length);
   variants.forEach((vr, i) => {
-    p.set(`vd${i}`, document.getElementById(vr.id + '-dist').value);
+    if (vr.id !== `v${i}`) p.set(`vi${i}`, vr.id.slice(1));
+    p.set(`vd${i}`, parseInt(document.getElementById(vr.id + '-dist-val').textContent));
     p.set(`vn${i}`, document.getElementById(vr.id + '-n').value);
     p.set(`vc${i}`, document.getElementById(vr.id + '-c').value);
   });
@@ -1168,8 +1169,28 @@ function buildStateParams() {
   return p;
 }
 
+function stateUrl(params = buildStateParams()) {
+  return location.origin + location.pathname + '?' + params.toString();
+}
+
+async function duplicateTest() {
+  const params = buildStateParams();
+  if (!deepData || params.has('dz') || typeof CompressionStream === 'undefined') {
+    window.open(stateUrl(params), '_blank', 'noopener');
+    return;
+  }
+
+  // Open the tab during the click, even if a recent import is still being compressed.
+  const copy = window.open('about:blank', '_blank');
+  if (!copy) return;
+  copy.opener = null;
+  const dailyData = await encodeDeepData(deepData).catch(() => '');
+  if (dailyData) params.set('dz', dailyData);
+  if (!copy.closed) copy.location.replace(stateUrl(params));
+}
+
 function shareState() {
-  const url = location.origin + location.pathname + '?' + buildStateParams().toString();
+  const url = stateUrl();
   navigator.clipboard.writeText(url).then(() => {
     const t = document.getElementById('shareToast');
     t.textContent = url.length > URL_WARN_CHARS
@@ -1228,22 +1249,27 @@ function restoreFromParams() {
 
   if (p.has('since')) { const el = document.getElementById('scSince'); el.value = p.get('since'); el.dataset.manual = '1'; }
   // A shared start date wins over the stored day count, so old links stay up to date
-  if (p.has('start')) document.getElementById('scSinceDate').value = p.get('start');
-  if (!p.has('start') || !applySinceDate()) syncDateFromSince();
+  const start = p.get('start');
+  if (start) document.getElementById('scSinceDate').value = start;
+  if (start !== '' && !applySinceDate()) syncDateFromSince();
   if (p.has('scupl')) { const el = document.getElementById('scUplift');el.value = p.get('scupl'); el.dataset.manual = '1'; }
 
-  const nv = parseInt(p.get('nv')) || 0;
-  for (let i = 0; i < nv; i++) addVariant();
+  const nv = Math.min(parseInt(p.get('nv')) || 0, COLORS.length);
+  for (let i = 0; i < nv; i++) {
+    const index = Number(p.get(`vi${i}`) ?? i);
+    if (Number.isSafeInteger(index) && index >= nextIdx && index <= 1_000_000) nextIdx = index;
+    addVariant();
+  }
 
   // Apply values only after all variants exist: addVariant() rebalances every group to an even split
   variants.forEach((vr, i) => {
-    setKnobDisplay(vr.id, parseInt(p.get(`vd${i}`)) || 50);
-    document.getElementById(vr.id + '-n').value = p.get(`vn${i}`) || 5000;
-    document.getElementById(vr.id + '-c').value = p.get(`vc${i}`) || 0;
+    setKnobDisplay(vr.id, parseInt(p.get(`vd${i}`)));
+    document.getElementById(vr.id + '-n').value = p.get(`vn${i}`) ?? 5000;
+    document.getElementById(vr.id + '-c').value = p.get(`vc${i}`) ?? 0;
   });
-  setKnobDisplay('ctrl', parseInt(p.get('cd')) || 50);
-  document.getElementById('ctrl-n').value = p.get('cn') || 5000;
-  document.getElementById('ctrl-c').value = p.get('cc') || 250;
+  setKnobDisplay('ctrl', parseInt(p.get('cd')));
+  document.getElementById('ctrl-n').value = p.get('cn') ?? 5000;
+  document.getElementById('ctrl-c').value = p.get('cc') ?? 250;
   document.getElementById('sTotalVis').value = p.get('vis');
   updateMetricModeUI();
 

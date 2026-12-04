@@ -37,8 +37,8 @@ const CONCEPTS = {
     label: 'SD per visitor',
     tooltip: 'One shared estimate of how much visitor-level conversion counts vary around their mean.',
     deep: `<p>Enter the standard deviation of conversion counts across <strong>all visitors in the test</strong>, not a separate SD for each group. The calculator uses its square as the visitor-level variance for each group: <code>Var(mean) = SD² / visitors</code>. For relative uplift, the interval uses the delta method for a ratio of means.</p>
-      <p>The helper accepts one non-negative whole-number value per visitor and checks that the number of values matches total visitors and their sum matches total conversions. It calculates the sample SD using <code>n − 1</code>. This SD is itself an estimate; at large visitor counts that is generally less sensitive to sampling noise.</p>
-      <p>Without a valid SD, count-mode statistical results are unavailable. Aggregate spreadsheet totals cannot estimate the visitor-level SD.</p>`
+      <p>With one non-negative whole-number count per visitor, the helper checks the row count and sum against the test totals. The sample SD uses <code>n − 1</code> and is itself an estimate.</p>
+      <p>In <strong>Daily averages</strong>, paste one conversions-per-visitor value per day, including decimals. The sample SD describes how the averages vary across days. Daily averages omit the variation among visitors within each day. Count-mode test results require an SD at the visitor level.</p>`
   },
   interval: {
     label: 'Uplift confidence interval',
@@ -163,7 +163,7 @@ const CONCEPTS = {
   },
   testName: {
     label: 'Test name and conversion description',
-    tooltip: 'Enter a test name, then optionally add | and a conversion description.',
+    tooltip: 'Use the pipe symbol (|) after the test name to label the conversion fields. Example: Checkout test | Completed orders.',
     deep: `<p>Enter the test name as usual. To label the conversion metric in the control and variant inputs, add a vertical bar and a description: <code>Checkout test | Completed orders</code>.</p><p>The text before the bar names the test. The text after it appears as <strong>Conv.: Completed orders</strong> on both groups. The full value is retained in shared links.</p>`,
   },
   splitStability: {
