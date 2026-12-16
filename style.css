@@ -890,9 +890,10 @@ header p {
 .sidebar-label{font-size:var(--text-md);font-weight:var(--fw-bold);color:var(--text-strong);letter-spacing:var(--ls-snug)}
 .sidebar-close{background:var(--surface-sunken);border:none;box-shadow:var(--nm-sunken-sm);width:32px;height:32px;border-radius:var(--radius-circle);font-size:var(--text-md);color:var(--text-muted);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:box-shadow var(--dur-fast),color var(--dur-fast)}
 .sidebar-close:hover{box-shadow:var(--nm-raised-sm);color:var(--text-strong)}
-.sidebar-body{padding:var(--space-4) var(--space-6);font-size:var(--text-sm);line-height:var(--lh-relaxed);color:var(--text-body);overflow-y:auto;flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:var(--space-4) var(--space-6);align-content:start}
+.sidebar-body{padding:var(--space-4) var(--space-6);font-size:var(--text-sm);line-height:var(--lh-relaxed);color:var(--text-body);overflow-y:auto;flex:1;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%, 300px),1fr));gap:var(--space-4) var(--space-6);align-content:start}
 .sidebar-body p{margin-bottom:var(--space-3)}
 .sidebar-body h4{font-family:var(--font-mono);font-size:var(--text-2xs);font-weight:var(--fw-medium);letter-spacing:var(--ls-wider);text-transform:uppercase;color:var(--accent);margin:var(--space-3) 0 var(--space-1)}
+.sidebar-body section h4{margin-top:0;font-family:inherit;font-size:var(--text-sm);letter-spacing:normal;text-transform:none;font-weight:var(--fw-bold)}
 .sidebar-body ul{padding-left:var(--space-5);margin-bottom:var(--space-3)}
 .sidebar-body li{margin-bottom:var(--space-1)}
 .sidebar-body strong{color:var(--text-strong);font-weight:var(--fw-semibold)}

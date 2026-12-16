@@ -16,9 +16,18 @@ function openConcept(id) {
   const body = document.getElementById('sidebarBody');
   body.innerHTML = concept.deep;
   if (concept.context) {
-    const current = document.createElement('p');
-    current.textContent = concept.context;
-    body.appendChild(current);
+    const current = document.createElement('section');
+    const heading = document.createElement('h4');
+    heading.textContent = 'Your test';
+    const list = document.createElement('ul');
+    for (const step of concept.context) {
+      const item = document.createElement('li');
+      item.textContent = step;
+      list.appendChild(item);
+    }
+    current.append(heading, list);
+    if (id === 'bonferroni') body.prepend(current);
+    else body.appendChild(current);
   }
   body.scrollTop = 0;
   const sidebar = document.getElementById('conceptSidebar');

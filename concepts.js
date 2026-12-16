@@ -11,20 +11,41 @@ const CONCEPTS = {
   },
   confidence: {
     label: 'Target confidence',
-    tooltip: 'Choose the target before testing. Raising it widens the interval and makes a win harder to declare.',
+    tooltip: 'How costly would a false win be? A higher target widens the interval and usually requires more visitors.',
     deep: `
-      <p><strong>How costly would a false win be?</strong> At 95%, if nothing changes, the test allows a false alarm in up to about 5 out of 100 planned experiments. Choose a higher target if that risk is too high.</p>
-      <p><strong>More variants?</strong> Keep your overall target. The calculator raises the target for each comparison automatically.</p>
-      <p><strong>Small control group?</strong> Plan for more visitors. Lowering the target just to get a win increases the risk of a false alarm.</p>
+      <section><h4>How costly would a false win be?</h4><ul>
+        <li><strong>90%</strong> · Early ideas, easy rollback</li>
+        <li><strong>95%</strong> · Routine shop tests, such as homepage copy</li>
+        <li><strong>99%</strong> · Costly mistakes, such as a checkout change that’s hard to undo</li>
+      </ul></section>
+      <section><h4>Exceptional cases only</h4><ul>
+        <li>Only for a strict false-alarm limit that justifies the extra traffic</li>
+        <li><strong>99.9%</strong> · Up to 1 false alarm in 1,000 tests</li>
+        <li><strong>99.99%</strong> · Up to 1 in 10,000</li>
+        <li><strong>99.999%</strong> · Up to 1 in 100,000</li>
+        <li>Assumes no real effects and a planned stopping rule</li>
+      </ul></section>
+      <section><h4>Before you start</h4><ul>
+        <li><strong>Choose by cost and reversibility.</strong> Even checkout edits can be low risk.</li>
+        <li><strong>Higher target?</strong> Wider interval with the same data. Plan for more visitors.</li>
+        <li><strong>Small control?</strong> Check the traffic plan. Keep the target.</li>
+      </ul></section>
     `
   },
   distribution: {
     label: 'Traffic distribution',
     tooltip: 'Every variant shares the control. A small control group makes each comparison less precise. Keep your confidence target.',
     deep: `
-      <p><strong>Imagine a 10 / 45 / 45 split.</strong> Out of 1,000 visitors, only 100 tell you how the control performs. Both groups of 450 rely on those same 100 people.</p>
-      <p><strong>Was that intentional?</strong> A planned random split can be uneven. If you expected equal shares, check how visitors were assigned and counted before trusting the result.</p>
-      <p><strong>Planning a test?</strong> Compare 10 / 45 / 45 with 1 / 1 / 1 under Planned traffic split. Keep the target fixed and compare the required visitors. For an ongoing test, use actual counts.</p>
+      <section><h4>10 / 45 / 45 split · 1,000 visitors</h4><ul>
+        <li><strong>100</strong> in the shared control</li>
+        <li><strong>450</strong> per variant, each compared with the same 100</li>
+        <li><strong>Small control</strong> · Wider intervals for both comparisons</li>
+      </ul></section>
+      <section><h4>What to check</h4><ul>
+        <li><strong>Planned split?</strong> Keep the target. Budget more visitors.</li>
+        <li><strong>Unexpected split?</strong> Check assignment and tracking before trusting the result.</li>
+        <li><strong>Planning?</strong> Compare 10 / 45 / 45 with 1 / 1 / 1 under Planned traffic split.</li>
+      </ul></section>
     `
   },
   inputs: {
@@ -115,20 +136,33 @@ const CONCEPTS = {
   },
   power: {
     label: 'Statistical power',
-    tooltip: 'If the improvement you care about is real, how often will your test detect it?',
+    tooltip: 'How costly would it be to miss a real improvement? Higher power lowers that risk and needs more visitors.',
     deep: `
-      <p><strong>80% power</strong> means about 80 out of 100 similar tests would detect the improvement you planned for.</p>
-      <p><strong>Pick the smallest improvement worth acting on.</strong> Smaller changes, higher confidence targets and a small control group usually require more visitors.</p>
-      <p><strong>Plan the duration.</strong> Enter your traffic split and daily new visitors. The calculator plans for the comparison that needs the most traffic. Decide when to stop before looking at results.</p>
+      <section><h4>How costly would a missed improvement be?</h4><ul>
+        <li><strong>80% power</strong> · Miss about 1 in 5 real improvements of the planned size</li>
+        <li><strong>90% power</strong> · Miss about 1 in 10. Useful when a missed gain would be expensive</li>
+      </ul></section>
+      <section><h4>Plan the test</h4><ul>
+        <li><strong>Uplift</strong> · Smallest improvement worth acting on</li>
+        <li><strong>Traffic split</strong> · Allow extra visitors for a small shared control</li>
+        <li><strong>Higher power</strong> · More traffic or a longer test at the same daily pace</li>
+      </ul></section>
     `
   },
   bonferroni: {
     label: 'Comparing multiple variants',
-    tooltip: 'More comparisons give chance more ways to produce a winner. We adjust each target automatically.',
+    tooltip: 'Split the false-alarm allowance equally across comparisons. Each variant gets a higher target.',
     deep: `
-      <p><strong>One control, two variants.</strong> You have two chances to find a difference by luck. Both variants are compared with the same control.</p>
-      <p><strong>Keep your overall target.</strong> At 95%, the Bonferroni correction divides the 5% false-alarm allowance between the two comparisons. Each gets 2.5%, giving a target of 97.5%.</p>
-      <p><strong>Traffic shares affect precision.</strong> A smaller control group can mean you need more visitors. It does not change this adjustment.</p>
+      <section><h4>Why split the allowance?</h4><ul>
+        <li><strong>One control</strong> · Shared by all variants</li>
+        <li><strong>Each comparison</strong> · Another chance of a false alarm</li>
+        <li><strong>Bonferroni</strong> · Equal share of the risk, even with uneven traffic</li>
+      </ul></section>
+      <section><h4>What to do</h4><ul>
+        <li><strong>Choose the overall target</strong> before testing</li>
+        <li><strong>Compare calculated confidence</strong> with the adjusted target on each card</li>
+        <li><strong>No manual adjustment</strong> when adding variants</li>
+      </ul></section>
     `
   },
   chartScale: {

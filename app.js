@@ -520,12 +520,24 @@ function recalc() {
   const adjConf  = 1 - adjAlpha;
   const cutoff = adjAlpha.toFixed(8).replace(/0+$/, '');
   const intervalLevel = +(adjConf * 100).toFixed(5) + '%';
-  CONCEPTS.confidence.context = `Overall α = ${+(alpha * 100).toFixed(5)}%. Each variant needs p < ${cutoff}.`;
+  const targetLabel = +(targetConf * 100).toFixed(5) + '%';
+  const allowance = +(alpha * 100).toFixed(5) + '%';
+  const share = +(adjAlpha * 100).toFixed(5) + '%';
+  const relation = Math.abs(parseFloat(share) - adjAlpha * 100) < 1e-10 ? '=' : '≈';
+  const split = `${allowance} ÷ ${nVar} comparisons ${relation} ${share} each`;
+  const steps = [
+    `100% − ${targetLabel} target = ${allowance} false-alarm allowance`,
+    ...(nVar > 1 ? [split, `100% − ${share} = ${intervalLevel} target per variant`] : []),
+    `Significant if p < ${cutoff}.`,
+  ];
+  CONCEPTS.confidence.context = steps;
+  CONCEPTS.bonferroni.context = steps;
+  CONCEPTS.bonferroni.tooltip = `False-alarm allowance: ${split}. Target per variant: ${intervalLevel}.`;
   const bfEl = document.getElementById('bonferroniAlert');
   if (nVar > 1) {
     bfEl.style.display = 'block';
     document.getElementById('bfCount').textContent = nVar;
-    document.getElementById('bfTargetConf').textContent = +(targetConf*100).toFixed(5)+'%';
+    document.getElementById('bfTargetConf').textContent = targetLabel;
     document.getElementById('bfAlpha').textContent = intervalLevel;
   } else {
     bfEl.style.display = 'none';
