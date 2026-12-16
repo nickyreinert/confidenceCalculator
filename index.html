@@ -110,9 +110,8 @@
           <label class="radio-pill"><input type="radio" name="sConf" value="0.9999" onchange="recalc()"><span>99.99%</span></label>
           <label class="radio-pill"><input type="radio" name="sConf" value="0.99999" onchange="recalc()"><span>99.999%</span></label>
         </div>
-        <small class="conf-alpha-hint" id="significanceLevelHint"></small>
         <small class="conf-alpha-hint" id="bonferroniAlert" style="display:none">
-          For an overall target of <strong id="bfTargetConf"></strong> across <strong id="bfCount"></strong> comparisons, each variant has an adjusted target of <strong id="bfAlpha"></strong>.
+          <strong id="bfTargetConf"></strong> overall · <strong id="bfCount"></strong> comparisons · <strong id="bfAlpha"></strong> each
           <button type="button" class="help-btn" aria-label="About the Bonferroni correction" data-concept="bonferroni" onclick="openConcept('bonferroni')">?</button>
         </small>
       </div>
@@ -166,7 +165,7 @@
         <input type="number" id="scBaseline" min="0" max="100" step="any" placeholder="Observed control rate" oninput="onPlanningInput()">
       </div>
       <div class="fg">
-        <label for="scSplit">Planned traffic split</label>
+        <label for="scSplit">Planned traffic split <button type="button" class="help-btn" aria-label="About traffic distribution" data-concept="distribution" onclick="openConcept('distribution')">?</button></label>
         <input type="text" id="scSplit" placeholder="e.g. 50 / 25 / 25" aria-describedby="scSplitHint" oninput="onPlanningInput()">
         <span class="hint" id="scSplitHint">Use one weight per group, Control first. Leave blank to use the observed split.</span>
       </div>
@@ -228,7 +227,7 @@
           </div>
           <div class="group-row-fields">
             <div class="fg dist-fg">
-              <label>Distribution</label>
+              <label>Distribution <button type="button" class="help-btn" aria-label="About traffic distribution" data-concept="distribution" onclick="openConcept('distribution')">?</button></label>
               <div class="knob-row">
                 <input type="range" id="ctrl-dist" value="50" min="1" max="99" step="1" class="dist-knob" oninput="onDistKnob('ctrl',this.value)" onchange="onDistKnob('ctrl',this.value)">
                 <span class="dist-knob-val" id="ctrl-dist-val">50%</span>

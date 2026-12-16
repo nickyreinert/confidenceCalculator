@@ -520,8 +520,7 @@ function recalc() {
   const adjConf  = 1 - adjAlpha;
   const cutoff = adjAlpha.toFixed(8).replace(/0+$/, '');
   const intervalLevel = +(adjConf * 100).toFixed(5) + '%';
-  document.getElementById('significanceLevelHint').textContent =
-    `Overall α = ${+(alpha * 100).toFixed(5)}%. Each variant is significant if p < ${cutoff}.`;
+  CONCEPTS.confidence.context = `Overall α = ${+(alpha * 100).toFixed(5)}%. Each variant needs p < ${cutoff}.`;
   const bfEl = document.getElementById('bonferroniAlert');
   if (nVar > 1) {
     bfEl.style.display = 'block';
@@ -605,7 +604,7 @@ function recalc() {
           <strong class="effect-value ${upCls}">${Number.isFinite(uplift) ? upSign + fmt(uplift*100,2) + '%' : 'undefined'}</strong>
         </div>
         <div class="effect-metric">
-          <span class="effect-label">${exact ? '' : intervalLevel + ' '}Confidence interval <button type="button" class="help-btn" aria-label="About the confidence interval" data-tooltip="${CONCEPTS.interval.tooltip} Selected interval: ${intervalLevel} ${tails === 1 ? 'one-sided lower bound' : 'confidence interval'}${nVar > 1 ? ' (Bonferroni-adjusted)' : ''}." onclick="openConcept('interval')">?</button></span>
+          <span class="effect-label">${exact ? '' : intervalLevel + ' '}Confidence interval <button type="button" class="help-btn" aria-label="About the confidence interval" data-concept="interval" onclick="openConcept('interval')">?</button></span>
           ${exact ? '<span class="effect-unavailable">Too few expected events or non-events for the score interval. The p-value uses Fisher’s exact test.</span>' : renderEffectInterval(interval)}
         </div>
       </div>

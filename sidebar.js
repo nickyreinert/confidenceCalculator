@@ -13,7 +13,14 @@ function openConcept(id) {
   const concept = CONCEPTS[id];
   if (!concept) return;
   document.getElementById('sidebarLabel').textContent = concept.label;
-  document.getElementById('sidebarBody').innerHTML = concept.deep;
+  const body = document.getElementById('sidebarBody');
+  body.innerHTML = concept.deep;
+  if (concept.context) {
+    const current = document.createElement('p');
+    current.textContent = concept.context;
+    body.appendChild(current);
+  }
+  body.scrollTop = 0;
   const sidebar = document.getElementById('conceptSidebar');
   sidebar.classList.add('is-open');
   sidebar.setAttribute('aria-hidden', 'false');

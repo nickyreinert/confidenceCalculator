@@ -136,13 +136,15 @@ document.getElementById('calculator').addEventListener('load', async () => {
         observer.observe(doc.body, { childList: true });
       });
     }
-    for (const id of ['confidence', 'interval', 'pvalue', 'nullhypothesis', 'althypothesis', 'zscore', 'uplift', 'power', 'bonferroni', 'chartScale']) {
+    const explanations = new Set();
+    for (const id of ['confidence', 'calculatedConfidence', 'distribution', 'interval', 'pvalue', 'nullhypothesis', 'althypothesis', 'zscore', 'uplift', 'power', 'bonferroni', 'chartScale']) {
       calculator.openConcept(id);
       const firstExplanation = doc.querySelector('#sidebarBody > p').textContent;
-      assert(firstExplanation.includes('95% confidence') && firstExplanation.includes('alpha') &&
-        firstExplanation.includes('p-value') && firstExplanation.includes('statistically significant'),
-        `${id} help starts with the connection between confidence, alpha, p-value and significance`);
+      assert(firstExplanation && !explanations.has(firstExplanation), `${id} opens with its own explanation`);
+      explanations.add(firstExplanation);
     }
+    doc.querySelector('#ctrl-dist').closest('.dist-fg').querySelector('.help-btn').click();
+    assert(doc.getElementById('sidebarBody').textContent.includes('10 / 45 / 45'), 'Control help explains a small shared control');
     calculator.openConcept('metricMode');
     const metricHelp = doc.getElementById('sidebarBody').textContent;
     assert(metricHelp.includes('Count per visitor') && metricHelp.includes('Welch’s t-test') &&
@@ -156,8 +158,8 @@ document.getElementById('calculator').addEventListener('load', async () => {
     calculator.closeSidebar();
     const confidenceHelp = doc.querySelector('[data-concept="confidence"]');
     confidenceHelp.dispatchEvent(new calculator.MouseEvent('mouseover', { bubbles: true }));
-    assert(doc.querySelector('.tip').textContent.startsWith('95% confidence') &&
-      doc.querySelector('.tip').textContent.includes('p-value below alpha'), 'Static help tooltips lead with the same statistical relationship');
+    assert(!doc.getElementById('significanceLevelHint') && doc.querySelector('.tip').textContent.includes('widens the interval') &&
+      doc.querySelector('.tip').textContent.length < 150, 'Confidence tooltip gives brief guidance without a permanent alpha hint');
     confidenceHelp.dispatchEvent(new calculator.MouseEvent('mouseout', { bubbles: true }));
     const measured = () => doc.querySelector('#result-v0 .rc-compact').textContent;
     const initialEvidence = measured();
@@ -170,8 +172,11 @@ document.getElementById('calculator').addEventListener('load', async () => {
       const option = doc.querySelector(`input[name="sConf"][value="${confidence}"]`);
       option.click();
       const cutoff = +((1 - Number(confidence)) / 2).toFixed(8);
+      confidenceHelp.click();
+      const cutoffHelp = doc.getElementById('sidebarBody').textContent;
+      calculator.closeSidebar();
       assert(measured() === initialEvidence &&
-        doc.getElementById('significanceLevelHint').textContent.includes('p < ' + cutoff) &&
+        cutoffHelp.includes('p < ' + cutoff + '.') &&
         doc.querySelector('#result-v0 .rc-threshold').textContent.includes('Adjusted target ' + adjusted),
         `Changing confidence to ${confidence} updates both cutoffs and preserves the measured result`);
       assert(doc.getElementById('bfTargetConf').textContent === option.nextElementSibling.textContent &&
@@ -216,7 +221,7 @@ document.getElementById('calculator').addEventListener('load', async () => {
       doc.getElementById('sidebarBody').textContent.includes('1 − p'), 'Calculated confidence help explains the formula');
     calculator.closeSidebar();
     doc.querySelector('#result-v0 .rc-pvalue .help-btn').click();
-    assert(doc.getElementById('sidebarLabel').textContent === 'p-value' && doc.getElementById('sidebarBody').textContent.includes('Different names, different jobs'), 'Compact p-value help explains threshold, confidence level and interval');
+    assert(doc.getElementById('sidebarLabel').textContent === 'p-value' && doc.getElementById('sidebarBody').textContent.includes('Compare with the cutoff'), 'Compact p-value help explains threshold, confidence level and interval');
     calculator.closeSidebar();
     const previousConfidence = measured();
     const previousPText = doc.querySelector('#result-v0 .rc-pvalue').textContent;
@@ -584,6 +589,13 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(lookup('planningStatus').textContent.includes(`${(223806).toLocaleString()} planned visitors`) &&
       lookup('planningStatus').textContent.includes('224 days'),
       'A three-arm plan sizes the least-powered comparison at the specified allocation and Bonferroni threshold');
+
+    for (const [split, visitors] of [['10 / 45 / 45', 234107], ['1 / 1 / 1', 113472]]) {
+      lookup('scSplit').value = split;
+      calculator.onPlanningInput();
+      assert(lookup('planningStatus').textContent.includes(`${visitors.toLocaleString()} planned visitors`) &&
+        lookup('bfAlpha').textContent === '97.5%', `Traffic split ${split} changes required traffic and preserves the adjusted target`);
+    }
 
     calculator.openImport('Group,Visitors,Conversions\nControl,26000,39000\nVariant A,26000,41600');
     calculator.applyImport();
