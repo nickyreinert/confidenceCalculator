@@ -187,7 +187,7 @@ document.getElementById('calculator').addEventListener('load', async () => {
       calculator.closeSidebar();
       assert(measured() === initialEvidence &&
         cutoffHelp.includes('p < ' + cutoff + '.') &&
-        doc.querySelector('#result-v0 .rc-threshold').textContent.includes('Adjusted target ' + adjusted),
+        doc.querySelector('#result-v0 .rc-head').textContent.includes('Adjusted target ' + adjusted),
         `Changing confidence to ${confidence} updates both cutoffs and preserves the measured result`);
       assert(doc.getElementById('bfTargetConf').textContent === option.nextElementSibling.textContent &&
         doc.getElementById('bfAlpha').textContent === adjusted &&
@@ -225,11 +225,20 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(calculator.getComputedStyle(doc.getElementById('effect-v0')).display !== 'none', 'Uplift and interval visible with calculation details off');
     assert(doc.querySelectorAll('#effect-v0 .effect-metric').length === 2 && !doc.querySelector('#effect-v0 > span'), 'Two compact metrics without inline explanation');
     assert(doc.querySelector('#effect-v0 .effect-axis-zero').textContent === '0%' && doc.querySelector('#effect-v0 .effect-axis-point'), 'Interval is a number line with zero and point estimate');
-    assert(doc.querySelectorAll('#effect-v0 .effect-label')[1].textContent.trim() === '97.5% Confidence interval ?', 'Confidence interval uses its full, consistent name');
+    assert(doc.querySelectorAll('#effect-v0 .effect-label')[1].textContent.trim() === 'Confidence interval ?', 'Confidence interval uses its full, consistent name');
     doc.querySelector('#result-v0 .rc-compact .help-btn').click();
     assert(doc.getElementById('sidebarLabel').textContent === 'Calculated confidence' &&
       doc.getElementById('sidebarBody').textContent.includes('1 − p'), 'Calculated confidence help explains the formula');
     calculator.closeSidebar();
+    const card = doc.querySelector('#result-v0 .result-card');
+    for (const mode of ['off', 'full', 'on']) {
+      calculator.setCalcMode(mode);
+      assert([...card.querySelectorAll('.rc-head span')].map(el => el.textContent).join('|') ===
+        'Calculated confidence|Target confidence|Adjusted target' &&
+        !card.querySelector('.cc-result') && card.querySelectorAll('.rc-pvalue').length === 1 &&
+        !!card.querySelector('.rc-pvalue').getClientRects().length === (mode !== 'off'),
+        `Confidence rows stay in order with no duplicate calculations in ${mode} mode`);
+    }
     doc.querySelector('#result-v0 .rc-pvalue .help-btn').click();
     assert(doc.getElementById('sidebarLabel').textContent === 'p-value' && doc.getElementById('sidebarBody').textContent.includes('Compare with the cutoff'), 'Compact p-value help explains threshold, confidence level and interval');
     calculator.closeSidebar();
@@ -238,7 +247,8 @@ document.getElementById('calculator').addEventListener('load', async () => {
     doc.getElementById('v0-c').value = 100;
     calculator.recalc();
     assert(measured() !== previousConfidence && doc.querySelector('#result-v0 .rc-pvalue').textContent !== previousPText &&
-      doc.querySelector('#result-v0 .rc-pvalue').textContent.includes('p-value = '), 'Editing conversions updates the visible p-value, not just the calculation');
+      doc.querySelector('#result-v0 .rc-pvalue .cc-val').textContent.length > 0, 'Editing conversions updates the visible p-value, not just the calculation');
+    calculator.setCalcMode('off');
     doc.getElementById('v0-c').value = 250;
     calculator.recalc();
     const axisProbe = doc.createElement('div');
@@ -417,6 +427,7 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(defaults.querySelectorAll('.group-col:not(.group-col--add)').length === 2, 'Fresh start contains only control and one variant');
     const defaultChart = id => defaultsFrame.contentWindow.Chart.getChart(defaults.getElementById(id));
     assert(defaultChart('cConf') && defaultChart('cVis'), 'One control and one variant render the p-value charts with planning off');
+    assert(defaults.querySelectorAll('#result-v0 .rc-threshold').length === 1, 'One variant shows only the overall target');
     assert(defaults.getElementById('bonferroniAlert').style.display === 'none', 'One variant does not show a multiple-comparison adjustment');
     const sharedLoaded = new Promise(resolve => defaultsFrame.addEventListener('load', resolve, { once: true }));
     defaultsFrame.src = 'index.html?vis=10000&calc=full&proj=1&dd=1&nv=1&name=Checkout+%26+Unicorn+%7C+Completed+orders&scale=logarithmic&metric=count&sd=2.5&disp=2&csd=1.5&vsd0=2.5';

@@ -600,23 +600,27 @@ function recalc() {
     slot.innerHTML = `
     <div class="result-card ${cardCls}">
       <div class="rc-head">
-        <span class="rc-compact">Calculated confidence <strong>${calculatedConfidenceText(pVal)}</strong>
-          <button type="button" class="help-btn" aria-label="About calculated confidence" data-tooltip="${CONCEPTS.calculatedConfidence.tooltip}" onclick="openConcept('calculatedConfidence')">?</button>
-        </span>
-        <span class="badge ${badgeCls}">${badgeTxt}</span>
+        <div class="rc-compact">
+          <span>Calculated confidence</span> <strong>${calculatedConfidenceText(pVal)}</strong>
+          <button type="button" class="help-btn" aria-label="About calculated confidence" data-concept="calculatedConfidence" onclick="openConcept('calculatedConfidence')">?</button>
+        </div>
+        <div class="rc-threshold">
+          <span>Target confidence</span> <strong>${targetLabel}</strong>
+          <button type="button" class="help-btn" aria-label="About target confidence" data-concept="confidence" onclick="openConcept('confidence')">?</button>
+        </div>
+        ${nVar > 1 ? `<div class="rc-threshold">
+          <span>Adjusted target</span> <strong>${intervalLevel}</strong>
+          <button type="button" class="help-btn" aria-label="About adjusted target" data-concept="bonferroni" onclick="openConcept('bonferroni')">?</button>
+        </div>` : ''}
       </div>
-
-      <div class="rc-threshold">
-        <span>${nVar > 1 ? 'Adjusted target' : 'Target confidence'} <strong>${intervalLevel}</strong></span>
-        <span class="rc-pvalue">${pValueText(pVal)} ${pValueHelp()}${exact ? ' · Fisher exact' : method === 'welch' ? ' · Welch' : ''}</span>
-      </div>
+      <span class="badge ${badgeCls}">${badgeTxt}</span>
       <div class="effect-summary" id="effect-${vr.id}">
         <div class="effect-metric">
           <span class="effect-label">Uplift <button type="button" class="help-btn" aria-label="About relative uplift" data-tooltip="${CONCEPTS.uplift.tooltip}" onclick="openConcept('uplift')">?</button></span>
           <strong class="effect-value ${upCls}">${Number.isFinite(uplift) ? upSign + fmt(uplift*100,2) + '%' : 'undefined'}</strong>
         </div>
         <div class="effect-metric">
-          <span class="effect-label">${exact ? '' : intervalLevel + ' '}Confidence interval <button type="button" class="help-btn" aria-label="About the confidence interval" data-concept="interval" onclick="openConcept('interval')">?</button></span>
+          <span class="effect-label">Confidence interval <button type="button" class="help-btn" aria-label="About the confidence interval" data-concept="interval" onclick="openConcept('interval')">?</button></span>
           ${exact ? '<span class="effect-unavailable">Too few expected events or non-events for the score interval. The p-value uses Fisher’s exact test.</span>' : renderEffectInterval(interval)}
         </div>
       </div>
@@ -648,20 +652,9 @@ function recalc() {
           <span class="cc-key cc-key--out">${count ? `${method === 'welch' ? 't' : 'Z'} = (μ₂−μ₁) / SE` : 'Z = (p₂−p₁) / SE'} <button class="help-btn" data-tooltip="${CONCEPTS.zscore.tooltip}" onclick="openConcept('zscore')">?</button></span>
           <span class="cc-val cc-val--out">${fmt(z,4)}</span>
         </div>
-        <div class="cc-step cc-out" id="significance-${vr.id}">
-          <span class="cc-key cc-key--out">p-value (${tails===2?'two':'one'}-tailed) <button class="help-btn" data-tooltip="${CONCEPTS.pvalue.tooltip}" onclick="openConcept('pvalue')">?</button></span>
+        <div class="cc-step rc-pvalue" id="significance-${vr.id}">
+          <span class="cc-key cc-key--out">p-value (${tails===2?'two':'one'}-tailed)${exact ? ' · Fisher exact' : method === 'welch' ? ' · Welch' : ''} ${pValueHelp()}</span>
           <span class="cc-val cc-val--out">${formatPValue(pVal)}</span>
-        </div>
-
-        <div class="cc-divider"></div>
-
-        <div class="cc-step cc-result">
-          <span class="cc-key cc-key--result">Target confidence <button class="help-btn" data-tooltip="${CONCEPTS.confidence.tooltip}" onclick="openConcept('confidence')">?</button></span>
-          <span class="cc-val cc-val--result">${+(targetConf*100).toFixed(5)}%</span>
-        </div>
-        <div class="cc-step cc-result">
-          <span class="cc-key cc-key--result">Significance level (alpha)${nVar > 1 ? ' (Bonferroni)' : ''} ${pValueHelp()}</span>
-          <span class="cc-val cc-val--result">${cutoff}</span>
         </div>
 
         <div class="cc-divider"></div>
@@ -1445,7 +1438,7 @@ function toggleProjection(show, skipHistory) {
   if (!skipHistory && !_restoring) history.replaceState(null, '', '?' + buildStateParams().toString());
 }
 
-// Result detail level: off = one-line result, on = summary, full = summary + calculation steps
+// Result detail level: off = summary, on = p-value and absolute difference, full = summary + calculation steps
 const CALC_MODES = ['off', 'on', 'full'];
 const CALC_MODE_LABELS = { off: 'Off', on: 'On', full: 'Full' };
 
