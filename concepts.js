@@ -55,10 +55,9 @@ const CONCEPTS = {
     label: 'p-value',
     tooltip: 'If there were no real effect, how often would a difference at least this extreme occur? Lower p-values mean stronger evidence. Compare with the significance level (alpha).',
     deep: `
-      <p>The p-value estimates how compatible your observed data is with the assumption that there is no real effect.</p>
-      <p>In other words: if the null hypothesis were true, how surprising would a difference this large be?</p>
-      <p><strong>p = 0.04</strong> means: if there were truly no difference, random sampling would produce a gap this large only 4% of the time.</p>
-      <p>The significance level is the threshold; the p-value is the result. The p-value must be below your significance level before you reject the null hypothesis.</p>
+      <p>Suppose the variant and control really convert at the same rate. For a two-sided test, <strong>p = 0.04</strong> means that about 4% of repeated tests under that assumption would give a test statistic at least as extreme in either direction.</p>
+      <p><strong>1 − p = 96%</strong> expresses the same result on a scale where larger values mean stronger evidence against equal rates. It does not tell you the probability of winning. A large decrease can also give 96%.</p>
+      <p>At 95% overall confidence, one comparison needs p below 0.05, so 0.04 qualifies. With two comparisons each needs p below 0.025, so the same 0.04 falls short. Choose your rule before looking at results.</p>
       <p>The projected p-value follows one scenario starting with the data collected so far. The crossing estimates when p would fall below α if the observed difference and assumed traffic continue. Decide in advance when to evaluate the test.</p>
       <h4>Different names, different jobs</h4>
       <ul>
@@ -150,7 +149,7 @@ const CONCEPTS = {
     label: 'Bonferroni Correction',
     tooltip: 'More variants mean more chances to find a lucky winner. Bonferroni divides α by the number of comparisons.',
     deep: `
-      <p>If you compare multiple variants against one control group, the chance of seeing at least one seemingly significant result purely by chance increases. I mean, there are so many colors.</p>
+      <p>If you compare multiple variants against one control group, the chance of seeing at least one seemingly significant result purely by chance increases.</p>
       <p>The <strong>Bonferroni correction</strong> reduces that Type-I error risk by dividing the significance level α by the number of comparisons:</p>
       <p><code>α_adjusted = α / number_of_variants</code></p>
       <p>For example, selecting <strong>99.99%</strong> confidence with two variants gives each interval <strong>99.995%</strong> confidence. The extra digit is the multiple-variant adjustment, not a change to your sidebar selection or an added zero.</p>

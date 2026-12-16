@@ -409,6 +409,11 @@ function pValueText(p) {
   return `p-value ${text.startsWith('<') ? '' : '= '}${text}`;
 }
 
+function complementText(p) {
+  if (p < 0.000001) return '1 − p > 99.9999%';
+  return `1 − p = ${+((1 - p) * 100).toFixed(p < 0.0001 ? 4 : 2)}%`;
+}
+
 function pValueHelp() {
   return `<button type="button" class="help-btn" aria-label="About the p-value and significance" data-tooltip="${CONCEPTS.pvalue.tooltip}" onclick="openConcept('pvalue')">?</button>`;
 }
@@ -509,20 +514,20 @@ function recalc() {
   const power      = parseFloat(document.querySelector('input[name="sPower"]:checked')?.value || '0.80');
   const tails      = parseInt(document.querySelector('input[name="sType"]:checked')?.value || '2');
   const alpha      = 1 - targetConf;
-  const alphaPct   = alpha * 100;
-  const alphaDecimals = alphaPct >= 1 ? 0 : alphaPct >= 0.1 ? 1 : alphaPct >= 0.01 ? 2 : 3;
-  const significanceHint = document.getElementById('significanceLevelHint');
-  if (significanceHint) significanceHint.textContent = `Significance level (alpha): ${fmt(alphaPct, alphaDecimals)}%. A p-value below ${formatPValue(alpha)} is significant for one variant.`;
   const nVar       = variants.length;
 
   const adjAlpha = alpha / Math.max(1, nVar);
   const adjConf  = 1 - adjAlpha;
+  const cutoff = adjAlpha.toFixed(8).replace(/0+$/, '');
+  const intervalLevel = +(adjConf * 100).toFixed(5) + '%';
+  document.getElementById('significanceLevelHint').textContent =
+    `Overall α = ${+(alpha * 100).toFixed(5)}%. Each variant is significant if p < ${cutoff}.`;
   const bfEl = document.getElementById('bonferroniAlert');
   if (nVar > 1) {
     bfEl.style.display = 'block';
     document.getElementById('bfCount').textContent = nVar;
     document.getElementById('bfTargetConf').textContent = +(targetConf*100).toFixed(5)+'%';
-    document.getElementById('bfAlpha').textContent = +(adjConf*100).toFixed(5)+'%';
+    document.getElementById('bfAlpha').textContent = intervalLevel;
   } else {
     bfEl.style.display = 'none';
   }
@@ -584,18 +589,19 @@ function recalc() {
     slot.innerHTML = `
     <div class="result-card ${cardCls}">
       <div class="rc-head">
-        <span class="rc-title">Result</span>
-        <span class="rc-compact">${pValueText(pVal)} ${pValueHelp()}${exact ? ' · Fisher exact' : method === 'welch' ? ' · Welch' : ''}</span>
+        <span class="rc-compact"><strong>${pValueText(pVal)}</strong> ${pValueHelp()}
+          <span>${complementText(pVal)}</span>${exact ? ' · Fisher exact' : method === 'welch' ? ' · Welch' : ''}</span>
         <span class="badge ${badgeCls}">${badgeTxt}</span>
       </div>
 
+      <div class="rc-threshold">Significant if p &lt; ${cutoff} (1 − p &gt; ${intervalLevel})</div>
       <div class="effect-summary" id="effect-${vr.id}">
         <div class="effect-metric">
           <span class="effect-label">Uplift <button type="button" class="help-btn" aria-label="About relative uplift" data-tooltip="${CONCEPTS.uplift.tooltip}" onclick="openConcept('uplift')">?</button></span>
           <strong class="effect-value ${upCls}">${Number.isFinite(uplift) ? upSign + fmt(uplift*100,2) + '%' : 'undefined'}</strong>
         </div>
         <div class="effect-metric">
-          <span class="effect-label">Confidence interval <button type="button" class="help-btn" aria-label="About the confidence interval" data-tooltip="${CONCEPTS.interval.tooltip} Selected interval: ${+(adjConf*100).toFixed(5)}% ${tails === 1 ? 'one-sided lower bound' : 'confidence interval'}${nVar > 1 ? ' (Bonferroni-adjusted)' : ''}." onclick="openConcept('interval')">?</button></span>
+          <span class="effect-label">${exact ? '' : intervalLevel + ' '}Confidence interval <button type="button" class="help-btn" aria-label="About the confidence interval" data-tooltip="${CONCEPTS.interval.tooltip} Selected interval: ${intervalLevel} ${tails === 1 ? 'one-sided lower bound' : 'confidence interval'}${nVar > 1 ? ' (Bonferroni-adjusted)' : ''}." onclick="openConcept('interval')">?</button></span>
           ${exact ? '<span class="effect-unavailable">Too few expected events or non-events for the score interval. The p-value uses Fisher’s exact test.</span>' : renderEffectInterval(interval)}
         </div>
       </div>
@@ -640,7 +646,7 @@ function recalc() {
         </div>
         <div class="cc-step cc-result">
           <span class="cc-key cc-key--result">Significance level (alpha)${nVar > 1 ? ' (Bonferroni)' : ''} ${pValueHelp()}</span>
-          <span class="cc-val cc-val--result">${formatPValue(adjAlpha)}</span>
+          <span class="cc-val cc-val--result">${cutoff}</span>
         </div>
 
         <div class="cc-divider"></div>
@@ -1471,8 +1477,7 @@ function syncStickyHeaderOffset() {
   document.documentElement.style.setProperty('--sticky-header-h', `${header.offsetHeight}px`);
 }
 
-window.addEventListener('resize', syncStickyHeaderOffset);
-syncStickyHeaderOffset();
+new ResizeObserver(syncStickyHeaderOffset).observe(document.querySelector('header'));
 
 function updateRail() {
   const visEl = document.getElementById('railVis');
@@ -1513,3 +1518,4 @@ if (!restoreFromParams()) {
   recalc();
 }
 positionCollapseHandle();
+syncStickyHeaderOffset();

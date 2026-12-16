@@ -5,7 +5,7 @@
 <title>Confidence Calculator regression tests</title>
 <h1>Regression tests</h1>
 <pre id="results" role="status">Running...</pre>
-<iframe id="calculator" title="Calculator under test" style="width:100%;height:800px" src="index.html?vis=2400&amp;conf=0.95&amp;pwr=0.80&amp;type=2&amp;cd=33&amp;cn=800&amp;cc=80&amp;since=14&amp;scupl=20&amp;calc=off&amp;proj=0&amp;sb=1&amp;dd=0&amp;nv=2&amp;vd0=38&amp;vn0=900&amp;vc0=100&amp;vd1=29&amp;vn1=700&amp;vc1=90"></iframe>
+<iframe id="calculator" title="Calculator under test" style="width:100%;height:800px" src="index.html?vis=2400&amp;conf=0.95&amp;pwr=0.80&amp;type=2&amp;cd=33&amp;cn=800&amp;cc=80&amp;since=14&amp;scupl=20&amp;calc=off&amp;proj=0&amp;sb=0&amp;dd=0&amp;nv=2&amp;vd0=38&amp;vn0=900&amp;vc0=100&amp;vd1=29&amp;vn1=700&amp;vc1=90"></iframe>
 <script>
 document.getElementById('calculator').addEventListener('load', async () => {
   const frame = document.getElementById('calculator');
@@ -118,6 +118,8 @@ document.getElementById('calculator').addEventListener('load', async () => {
     doc.getElementById('v0-c').value = 100;
     doc.getElementById('sdPerVisitor').value = '';
     calculator.recalc();
+    // Wait for header layout and its resize observer after changing settings.
+    await new Promise(resolve => calculator.requestAnimationFrame(() => calculator.requestAnimationFrame(resolve)));
     const newTab = doc.querySelector('.new-tab-btn');
     assert(!doc.getElementById('jumpNav') && calculator.getComputedStyle(doc.querySelector('header')).position === 'sticky' &&
       parseFloat(calculator.getComputedStyle(doc.documentElement).getPropertyValue('--sticky-header-h')) === doc.querySelector('header').offsetHeight,
@@ -157,12 +159,21 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(doc.querySelector('.tip').textContent.startsWith('95% confidence') &&
       doc.querySelector('.tip').textContent.includes('p-value below alpha'), 'Static help tooltips lead with the same statistical relationship');
     confidenceHelp.dispatchEvent(new calculator.MouseEvent('mouseout', { bubbles: true }));
+    const measured = () => doc.querySelector('#result-v0 .rc-compact').textContent;
+    const initialEvidence = measured();
+    assert(calculator.complementText(0.04) === '1 − p = 96%' &&
+      calculator.complementText(1e-9) === '1 − p > 99.9999%', 'Complement preserves tiny p-value bounds');
     for (const [confidence, adjusted] of [
       ['0.90', '95%'], ['0.95', '97.5%'], ['0.99', '99.5%'],
       ['0.999', '99.95%'], ['0.9999', '99.995%'], ['0.99999', '99.9995%'],
     ]) {
       const option = doc.querySelector(`input[name="sConf"][value="${confidence}"]`);
       option.click();
+      const cutoff = +((1 - Number(confidence)) / 2).toFixed(8);
+      assert(measured() === initialEvidence &&
+        doc.getElementById('significanceLevelHint').textContent.includes('p < ' + cutoff) &&
+        doc.querySelector('#result-v0 .rc-threshold').textContent.includes('p < ' + cutoff + ' (1 − p > ' + adjusted + ')'),
+        `Changing confidence to ${confidence} updates both cutoffs and preserves the measured result`);
       assert(doc.getElementById('bfTargetConf').textContent === option.nextElementSibling.textContent &&
         doc.getElementById('bfAlpha').textContent === adjusted &&
         calculator.getComputedStyle(doc.getElementById('bonferroniAlert')).display !== 'none',
@@ -199,7 +210,7 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(calculator.getComputedStyle(doc.getElementById('effect-v0')).display !== 'none', 'Uplift and interval visible with calculation details off');
     assert(doc.querySelectorAll('#effect-v0 .effect-metric').length === 2 && !doc.querySelector('#effect-v0 > span'), 'Two compact metrics without inline explanation');
     assert(doc.querySelector('#effect-v0 .effect-axis-zero').textContent === '0%' && doc.querySelector('#effect-v0 .effect-axis-point'), 'Interval is a number line with zero and point estimate');
-    assert(doc.querySelectorAll('#effect-v0 .effect-label')[1].textContent.trim() === 'Confidence interval ?', 'Confidence interval uses its full, consistent name');
+    assert(doc.querySelectorAll('#effect-v0 .effect-label')[1].textContent.trim() === '97.5% Confidence interval ?', 'Confidence interval uses its full, consistent name');
     doc.querySelector('#result-v0 .rc-compact .help-btn').click();
     assert(doc.getElementById('sidebarLabel').textContent === 'p-value' && doc.getElementById('sidebarBody').textContent.includes('Different names, different jobs'), 'Compact p-value help explains threshold, confidence level and interval');
     calculator.closeSidebar();

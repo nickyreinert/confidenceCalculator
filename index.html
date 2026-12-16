@@ -101,7 +101,7 @@
     <div class="sidebar-settings">
       <div class="sidebar-section-label">Parameters</div>  
       <div class="radio-group">
-        <span class="radio-label">Confidence level <button class="help-btn" data-concept="confidence" onclick="openConcept('confidence')">?</button></span>
+        <span class="radio-label">Overall confidence level <button class="help-btn" data-concept="confidence" onclick="openConcept('confidence')">?</button></span>
         <div class="radio-pills" id="confRadios">
           <label class="radio-pill"><input type="radio" name="sConf" value="0.90" onchange="recalc()"><span>90%</span></label>
           <label class="radio-pill"><input type="radio" name="sConf" value="0.95" checked onchange="recalc()"><span>95%</span></label>
@@ -110,7 +110,11 @@
           <label class="radio-pill"><input type="radio" name="sConf" value="0.9999" onchange="recalc()"><span>99.99%</span></label>
           <label class="radio-pill"><input type="radio" name="sConf" value="0.99999" onchange="recalc()"><span>99.999%</span></label>
         </div>
-        <small class="conf-alpha-hint" id="significanceLevelHint">Significance level (alpha): 5%. A p-value below 0.0500 is significant for one variant.</small>
+        <small class="conf-alpha-hint" id="significanceLevelHint"></small>
+        <small class="conf-alpha-hint" id="bonferroniAlert" style="display:none">
+          To maintain <strong id="bfTargetConf"></strong> overall confidence, the calculator splits α across <strong id="bfCount"></strong> comparisons. Each interval uses <strong id="bfAlpha"></strong> confidence.
+          <button type="button" class="help-btn" aria-label="About the Bonferroni correction" data-concept="bonferroni" onclick="openConcept('bonferroni')">?</button>
+        </small>
       </div>
       <div class="radio-group">
         <span class="radio-label">Test type <button class="help-btn" data-concept="althypothesis" onclick="openConcept('althypothesis')">?</button></span>
@@ -200,10 +204,6 @@
   <!-- ── MAIN ─────────────────────────────────────────────────────────── -->
   <main class="main-area">
 
-    <!-- Bonferroni alert -->
-    <div id="bonferroniAlert" class="alert alert-warn" style="display:none">
-      You selected <strong id="bfTargetConf">95%</strong> confidence overall. With <strong id="bfCount">2</strong> variants, each interval uses a stricter <strong id="bfAlpha">97.5%</strong> confidence level to limit false alarms across comparisons. Your sidebar selection stays unchanged. <button class="help-btn" data-concept="bonferroni" onclick="openConcept('bonferroni')">?</button>
-    </div>
     <div id="sdRequiredAlert" class="alert alert-warn" hidden role="status">
       <span id="sdRequiredMessage">Enter an SD per visitor for each group, or a shared SD if the groups have similar spread.</span>
       <button type="button" class="import-btn" onclick="openSdCalculator()">Calculate SD</button>
