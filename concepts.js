@@ -1,17 +1,27 @@
 const SIGNIFICANCE_HELP = {
   tooltip: '95% confidence means accepting a 5% false-alarm risk when no real effect exists: this is alpha (0.05). A p-value below alpha is statistically significant. With more variants, alpha is divided between comparisons.',
-  deep: `<p><strong>How these fit together:</strong> Confidence level is your chosen setting for judging significance. For one variant, 95% confidence means accepting a 5% false-alarm risk when no real effect exists in a preplanned test. This 5% is the <strong>significance level</strong>, called <strong>alpha</strong> (0.05). The <strong>p-value</strong> comes from your data: below alpha means statistically significant; at or above alpha means not significant. With more variants, alpha is divided between comparisons. For binary score tests, the matching two-sided score interval excludes zero when the test is significant; count-metric intervals use a separate delta-method approximation. This is not a probability that the variant wins, and confidence is not 1 minus the p-value.</p>`,
+  deep: `<p>For one variant, a target of <strong>95% confidence</strong> sets the false-alarm threshold (alpha) at 5%. A <strong>p-value</strong> below 0.05 is statistically significant. Equivalently, <strong>calculated confidence</strong> (1 − p) must exceed 95%. With multiple variants, compare each result with its adjusted target. Neither percentage tells you the chance of winning.</p>`,
 };
 
 // Each entry: id, tooltip, deep (full HTML for sidebar body)
 const CONCEPTS = {
+  calculatedConfidence: {
+    label: 'Calculated confidence',
+    tooltip: 'Calculated confidence = 1 − p. It must exceed the target for this comparison. It does not give the probability of winning.',
+    deep: `
+      <p>We call <strong>1 − p</strong> calculated confidence so you can compare two percentages. For example, a p-value of 0.04 gives <strong>96%</strong> calculated confidence.</p>
+      <p>With one variant, 96% exceeds a 95% target. With two variants and the same overall target, each comparison needs more than 97.5%. The decision uses unrounded values.</p>
+      <p>Check uplift for direction. In a two-sided test, a large decrease can also give 96%. This percentage does not tell you how likely the variant is to win.</p>
+    `
+  },
   confidence: {
-    label: 'Confidence Level',
+    label: 'Target confidence',
     tooltip: 'The long-run coverage of newly calculated intervals, not a probability that the variant wins. 95% confidence matches α = 5%.',
     deep: `
+      <p>Raising the target widens the uplift interval for the same data. The observed uplift and calculated confidence stay the same. With a fixed target and similar conversion rates, more independent visitors usually narrow the interval.</p>
       <p>Repeat the experiment and calculate a NEW interval each time. About 95 out of 100 intervals constructed using a 95% confidence method would contain the TRUE effect, which could be positive, negative, or zero.</p>
       <p>Coverage concerns different intervals across experiments with a fixed true effect, not 95% of future results falling inside today's interval. It is not a 95% probability the variant wins or the measured uplift will repeat.</p>
-      <p>For matching tests and intervals, a 95% confidence level corresponds to significance level α = 5%. The selected confidence level is not <code>1 − p-value</code>.</p>
+      <p>For matching tests and intervals, a 95% confidence level corresponds to significance level α = 5%. Choose the target before you examine the results.</p>
       <p>The binary score interval inverts a two-sample score test for a rate ratio. For sparse results, Fisher’s exact test supplies a p-value and the score interval is withheld. Count metrics instead use a delta-method interval from visitor-level variances, so endpoints need not match the mean-difference test decision exactly. Multiple comparisons use the same Bonferroni-adjusted α. A one-sided increase test uses a lower bound.</p>
       <h4>Common thresholds</h4>
       <ul>
@@ -56,7 +66,7 @@ const CONCEPTS = {
     tooltip: 'If there were no real effect, how often would a difference at least this extreme occur? Lower p-values mean stronger evidence. Compare with the significance level (alpha).',
     deep: `
       <p>Suppose the variant and control really convert at the same rate. For a two-sided test, <strong>p = 0.04</strong> means that about 4% of repeated tests under that assumption would give a test statistic at least as extreme in either direction.</p>
-      <p><strong>1 − p = 96%</strong> expresses the same result on a scale where larger values mean stronger evidence against equal rates. It does not tell you the probability of winning. A large decrease can also give 96%.</p>
+      <p><strong>Calculated confidence (1 − p) = 96%</strong> expresses the same result on a scale where larger values mean stronger evidence against equal rates. It does not tell you the probability of winning. A large decrease can also give 96%.</p>
       <p>At 95% overall confidence, one comparison needs p below 0.05, so 0.04 qualifies. With two comparisons each needs p below 0.025, so the same 0.04 falls short. Choose your rule before looking at results.</p>
       <p>The projected p-value follows one scenario starting with the data collected so far. The crossing estimates when p would fall below α if the observed difference and assumed traffic continue. Decide in advance when to evaluate the test.</p>
       <h4>Different names, different jobs</h4>

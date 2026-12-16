@@ -101,7 +101,7 @@
     <div class="sidebar-settings">
       <div class="sidebar-section-label">Parameters</div>  
       <div class="radio-group">
-        <span class="radio-label">Overall confidence level <button class="help-btn" data-concept="confidence" onclick="openConcept('confidence')">?</button></span>
+        <span class="radio-label">Target confidence <button class="help-btn" data-concept="confidence" onclick="openConcept('confidence')">?</button></span>
         <div class="radio-pills" id="confRadios">
           <label class="radio-pill"><input type="radio" name="sConf" value="0.90" onchange="recalc()"><span>90%</span></label>
           <label class="radio-pill"><input type="radio" name="sConf" value="0.95" checked onchange="recalc()"><span>95%</span></label>
@@ -112,7 +112,7 @@
         </div>
         <small class="conf-alpha-hint" id="significanceLevelHint"></small>
         <small class="conf-alpha-hint" id="bonferroniAlert" style="display:none">
-          To maintain <strong id="bfTargetConf"></strong> overall confidence, the calculator splits α across <strong id="bfCount"></strong> comparisons. Each interval uses <strong id="bfAlpha"></strong> confidence.
+          For an overall target of <strong id="bfTargetConf"></strong> across <strong id="bfCount"></strong> comparisons, each variant has an adjusted target of <strong id="bfAlpha"></strong>.
           <button type="button" class="help-btn" aria-label="About the Bonferroni correction" data-concept="bonferroni" onclick="openConcept('bonferroni')">?</button>
         </small>
       </div>

@@ -25,12 +25,11 @@ const TOUR_STEPS = [
   {
     target: [() => $tour('#confRadios')?.closest('.radio-group')],
     sidebar: true,
-    title: 'Confidence level',
+    title: 'Target confidence',
     text: () => {
       const confidence = Number(document.querySelector('input[name="sConf"]:checked')?.value || '0.95') * 100;
       const confidencePct = Number(confidence.toFixed(5));
-      const alphaPct = Number((100 - confidencePct).toFixed(5));
-      return `With a <strong>${confidencePct}%</strong> confidence level, about ${confidencePct} out of 100 intervals from repeated tests would contain the true effect. If you repeated the test with different users, the observed uplift or downlift would vary, but the true effect would stay the same. A lower confidence level produces a narrower interval, which can put its lower bound above zero. It also means a higher alpha (1 - confidence level = ${alphaPct}%) and a greater risk of a false positive.`;
+      return `Your overall target is <strong>${confidencePct}%</strong>. Raising it widens the uplift interval for the same data. The observed uplift and calculated confidence stay the same. With similar conversion rates, more visitors usually narrow the interval.`;
     },
   },
   {
@@ -40,7 +39,7 @@ const TOUR_STEPS = [
     text: () => {
       const confidence = Number(document.querySelector('input[name="sConf"]:checked')?.value || '0.95');
       const alphaPct = Number(((1 - confidence) * 100).toFixed(5));
-      return `For one variant, your <strong>${Number((confidence * 100).toFixed(5))}% confidence level</strong> sets a <strong>${alphaPct}% significance level (alpha)</strong>: the accepted false-alarm risk when no real effect exists in a preplanned test. The <strong>p-value</strong> comes from your data; below alpha means statistically significant. With more variants, alpha is divided between comparisons. Changing confidence changes alpha, not the measured p-value.`;
+      return `Your target sets an overall false-alarm threshold of <strong>${alphaPct}%</strong>. Compare <strong>calculated confidence</strong> (1 − p) with the target on each result card. It must exceed that target for statistical significance. With multiple variants, each card shows the adjusted target. Check the uplift to see which way the effect goes.`;
     },
   },
   {

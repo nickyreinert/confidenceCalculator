@@ -409,9 +409,9 @@ function pValueText(p) {
   return `p-value ${text.startsWith('<') ? '' : '= '}${text}`;
 }
 
-function complementText(p) {
-  if (p < 0.000001) return '1 − p > 99.9999%';
-  return `1 − p = ${+((1 - p) * 100).toFixed(p < 0.0001 ? 4 : 2)}%`;
+function calculatedConfidenceText(p) {
+  if (p < 0.000001) return '> 99.9999%';
+  return `${+((1 - p) * 100).toFixed(p < 0.0001 ? 4 : 2)}%`;
 }
 
 function pValueHelp() {
@@ -589,12 +589,16 @@ function recalc() {
     slot.innerHTML = `
     <div class="result-card ${cardCls}">
       <div class="rc-head">
-        <span class="rc-compact"><strong>${pValueText(pVal)}</strong> ${pValueHelp()}
-          <span>${complementText(pVal)}</span>${exact ? ' · Fisher exact' : method === 'welch' ? ' · Welch' : ''}</span>
+        <span class="rc-compact">Calculated confidence <strong>${calculatedConfidenceText(pVal)}</strong>
+          <button type="button" class="help-btn" aria-label="About calculated confidence" data-tooltip="${CONCEPTS.calculatedConfidence.tooltip}" onclick="openConcept('calculatedConfidence')">?</button>
+        </span>
         <span class="badge ${badgeCls}">${badgeTxt}</span>
       </div>
 
-      <div class="rc-threshold">Significant if p &lt; ${cutoff} (1 − p &gt; ${intervalLevel})</div>
+      <div class="rc-threshold">
+        <span>${nVar > 1 ? 'Adjusted target' : 'Target confidence'} <strong>${intervalLevel}</strong></span>
+        <span class="rc-pvalue">${pValueText(pVal)} ${pValueHelp()}${exact ? ' · Fisher exact' : method === 'welch' ? ' · Welch' : ''}</span>
+      </div>
       <div class="effect-summary" id="effect-${vr.id}">
         <div class="effect-metric">
           <span class="effect-label">Uplift <button type="button" class="help-btn" aria-label="About relative uplift" data-tooltip="${CONCEPTS.uplift.tooltip}" onclick="openConcept('uplift')">?</button></span>
@@ -641,7 +645,7 @@ function recalc() {
         <div class="cc-divider"></div>
 
         <div class="cc-step cc-result">
-          <span class="cc-key cc-key--result">Selected confidence level <button class="help-btn" data-tooltip="${CONCEPTS.confidence.tooltip}" onclick="openConcept('confidence')">?</button></span>
+          <span class="cc-key cc-key--result">Target confidence <button class="help-btn" data-tooltip="${CONCEPTS.confidence.tooltip}" onclick="openConcept('confidence')">?</button></span>
           <span class="cc-val cc-val--result">${+(targetConf*100).toFixed(5)}%</span>
         </div>
         <div class="cc-step cc-result">

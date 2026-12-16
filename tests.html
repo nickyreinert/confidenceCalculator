@@ -161,8 +161,8 @@ document.getElementById('calculator').addEventListener('load', async () => {
     confidenceHelp.dispatchEvent(new calculator.MouseEvent('mouseout', { bubbles: true }));
     const measured = () => doc.querySelector('#result-v0 .rc-compact').textContent;
     const initialEvidence = measured();
-    assert(calculator.complementText(0.04) === '1 − p = 96%' &&
-      calculator.complementText(1e-9) === '1 − p > 99.9999%', 'Complement preserves tiny p-value bounds');
+    assert(calculator.calculatedConfidenceText(0.04) === '96%' &&
+      calculator.calculatedConfidenceText(1e-9) === '> 99.9999%', 'Complement preserves tiny p-value bounds');
     for (const [confidence, adjusted] of [
       ['0.90', '95%'], ['0.95', '97.5%'], ['0.99', '99.5%'],
       ['0.999', '99.95%'], ['0.9999', '99.995%'], ['0.99999', '99.9995%'],
@@ -172,7 +172,7 @@ document.getElementById('calculator').addEventListener('load', async () => {
       const cutoff = +((1 - Number(confidence)) / 2).toFixed(8);
       assert(measured() === initialEvidence &&
         doc.getElementById('significanceLevelHint').textContent.includes('p < ' + cutoff) &&
-        doc.querySelector('#result-v0 .rc-threshold').textContent.includes('p < ' + cutoff + ' (1 − p > ' + adjusted + ')'),
+        doc.querySelector('#result-v0 .rc-threshold').textContent.includes('Adjusted target ' + adjusted),
         `Changing confidence to ${confidence} updates both cutoffs and preserves the measured result`);
       assert(doc.getElementById('bfTargetConf').textContent === option.nextElementSibling.textContent &&
         doc.getElementById('bfAlpha').textContent === adjusted &&
@@ -212,13 +212,18 @@ document.getElementById('calculator').addEventListener('load', async () => {
     assert(doc.querySelector('#effect-v0 .effect-axis-zero').textContent === '0%' && doc.querySelector('#effect-v0 .effect-axis-point'), 'Interval is a number line with zero and point estimate');
     assert(doc.querySelectorAll('#effect-v0 .effect-label')[1].textContent.trim() === '97.5% Confidence interval ?', 'Confidence interval uses its full, consistent name');
     doc.querySelector('#result-v0 .rc-compact .help-btn').click();
+    assert(doc.getElementById('sidebarLabel').textContent === 'Calculated confidence' &&
+      doc.getElementById('sidebarBody').textContent.includes('1 − p'), 'Calculated confidence help explains the formula');
+    calculator.closeSidebar();
+    doc.querySelector('#result-v0 .rc-pvalue .help-btn').click();
     assert(doc.getElementById('sidebarLabel').textContent === 'p-value' && doc.getElementById('sidebarBody').textContent.includes('Different names, different jobs'), 'Compact p-value help explains threshold, confidence level and interval');
     calculator.closeSidebar();
-    const previousPText = doc.querySelector('#result-v0 .rc-compact').textContent;
+    const previousConfidence = measured();
+    const previousPText = doc.querySelector('#result-v0 .rc-pvalue').textContent;
     doc.getElementById('v0-c').value = 100;
     calculator.recalc();
-    assert(doc.querySelector('#result-v0 .rc-compact').textContent !== previousPText &&
-      doc.querySelector('#result-v0 .rc-compact').textContent.includes('p-value = '), 'Editing conversions updates the visible p-value, not just the calculation');
+    assert(measured() !== previousConfidence && doc.querySelector('#result-v0 .rc-pvalue').textContent !== previousPText &&
+      doc.querySelector('#result-v0 .rc-pvalue').textContent.includes('p-value = '), 'Editing conversions updates the visible p-value, not just the calculation');
     doc.getElementById('v0-c').value = 250;
     calculator.recalc();
     const axisProbe = doc.createElement('div');
